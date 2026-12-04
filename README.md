@@ -15,7 +15,11 @@ everything else (builds, users, secrets) is kept in one SQLite file.
 - **It says what is red, and why.** The overview lists what fails now,
   since when and in which stage, what is unstable or flaky, and what is
   running. A failed build opens on the lines that
-  broke it, and its log walks from one problem to the next.
+  broke it, and its log walks from one problem to the next: lines a
+  compiler or a logger marks as errors in any language, GitHub Actions'
+  workflow commands (`::error`, `::warning`, `::group`) and
+  the patterns a stage gives in `problems`
+  ([Problems in a log](docs/builds.md#problems-in-a-log)).
 - **Jobs are YAML, with a history.** Change a job through kipp (`kipp job
   edit`, the API) and every version is kept, or keep `<name>.yml` files in
   a directory, shared variables in `_vars.yml`, checked offline with `kipp
@@ -180,8 +184,8 @@ rollback and what a failed upgrade looks like; a release can be
   of a repo, from a `.kipp.yml` in it.
 - [Organization folders](docs/organization-folders.md): every repo of a
   GitHub user or organization, with a token or a GitHub App.
-- [Builds](docs/builds.md): statuses, logs, the queue, test results,
-  artifacts and the cache.
+- [Builds](docs/builds.md): statuses, logs, problems in a log, workflow
+  commands, the queue, test results, artifacts and the cache.
 - [Metrics](docs/metrics.md): numbers builds report, what a store
   remembers, and guards.
 - [Runners and engines](docs/runners.md): stages on other machines and in

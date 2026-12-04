@@ -108,18 +108,110 @@ Over the API:
 
 A line that kipp kept no time for has none.
 
+## Problems in a log
+
+The page counts the problems of each log and walks from one to the next
+(Previous problem, Next problem). kipp builds any language and knows no
+toolchain, so a line is a problem only on a sign that holds for every
+language, or on a pattern the stage gives:
+
+- a line drawn in red or yellow (SGR 31, 33, 91, 93, or a 256-colour or
+  true-colour one nearest to them);
+- an `::error` or `::warning` line ([Workflow commands](#workflow-commands));
+- the form compilers and linters share, `<path>:<line>[:<col>]: error:`,
+  `warning:`, `fatal:` or `fatal error:`;
+- a level word, `error`, `warning`, `fatal` or `panic` in any case, as
+  the first word of the line (after spaces, a timestamp such as
+  `2026-01-02T15:04:05Z` or `15:04:05`, or a `[`), followed by `:`, `]`
+  or a space: `error: ...`, `[ERROR] ...`, `2026-01-02 15:04:05 ERROR ...`;
+- a structured log whose level is a field, not a word:
+  - logfmt: a `level=`, `lvl=` or `severity=` pair anywhere in the line;
+  - JSON lines: a line that is one JSON object (after spaces or a
+    timestamp) with a level in `level`, `lvl`, `severity`, `levelname`
+    (Python), `log.level` or `log: {level}` (Elastic ECS) or `@l`
+    (Serilog). A line that is JSON is read by its level alone: a level
+    word inside a value (`"msg": "error ..."`) does not count;
+  - the level `error`, `err`, `fatal`, `critical`, `crit`, `panic`,
+    `alert` or `emergency` (any case) is an error, `warn` or `warning` a
+    warning, any other none; a number on the scale of bunyan and pino is
+    an error at 50 or 60 and a warning at 40;
+- the last line of a stage that failed, so the walker lands on the
+  failure even when no rule marked a line.
+
+No word anywhere else in a line counts: `TestParseError`, `errors.go`,
+`0 errors`, `on error, retry`, `DVTAssertions: Warning in`, `--fail-fast`
+are ordinary output.
+
+A stage adds its own patterns, and can turn the word rules off, with
+`problems` ([Stages](jobs.md#stages)):
+
+```yaml
+stages:
+  test:
+    run: go test ./...
+    problems:
+      match: ['^--- FAIL:', '^FAIL\t', '^panic: ']
+```
+
+- `match` is a list of regular expressions; a line any of them matches is
+  a problem. They are read on the line as shown, without its colours.
+- `builtin: false` turns off the rules that read a line's words (the
+  compiler form, the level word, logfmt and JSON lines). Colours,
+  `::error`, `::warning` and the last line of a failed stage stay.
+- A pattern is checked when the job is loaded: one that does not compile,
+  or that the page would read differently, is refused with the stage and
+  the pattern named. The page runs them in the browser, so keep to the
+  syntax both share: no `\A`, `\z`, `\Q...\E`, `\p`, `\a`, `\x{...}`,
+  a backslash before a digit, `[[:alpha:]]`, a class that starts with `]`,
+  `(?P<name>...)` or inline flags, except a `(?i)` at the very start,
+  which ignores case.
+
+Some patterns, as examples and not built in:
+
+| Toolchain | `match` |
+|---|---|
+| Go | `'^--- FAIL:'`, `'^FAIL\t'`, `'^panic: '` |
+| Rust (cargo) | `'^error\[E\d+\]'` |
+| Jest, Vitest | `'^ *FAIL '` |
+| pytest | `'^FAILED '` |
+| xcodebuild | `'\*\* (BUILD\|TEST) FAILED \*\*'` |
+
+Lines dropped from the top of a long log (the 1 MiB and 5000 line bounds)
+are not searched, and a section or a `::stop-commands::` that began
+before them is not known.
+
 ## Workflow commands
 
 kipp reads the workflow commands of GitHub Actions a stage prints: a line
 `::<command> <key>=<value>,...::<message>`, the command at the very start
-of the line. A line ended by carriage returns is read as the page shows
-it, the text after the last one.
+of the line. Tools that print them already (golangci-lint's
+`github-actions` format, ruff's `github`, eslint's GitHub formatter,
+actionlint) mark their findings with no setting in kipp. A line ended by
+carriage returns is read as the page shows it, the text after the last
+one; in a message `%25`, `%0D` and `%0A` are `%`, a carriage return and a
+newline, and in a value `%3A` and `%2C` are `:` and `,` too.
 
-- `::add-mask::<value>` masks the value from that line on
+- `::error` and `::warning` are problems; `::notice` and `::info` (the
+  same) are information, drawn as such and not counted. Each is shown as
+  its level, its `title` if it has one, its message and
+  `<file>:<line>[:<col>]` when `file` is given (`line`, `col`, `endLine`
+  and `endColumn` are the other keys), not as the `::` text; the download
+  is the log as it was written.
+- `::debug` lines are hidden; Show debug, beside the log once it has one,
+  shows them. They are never problems.
+- `::group::<title>` and `::endgroup::` make the lines between a section
+  that opens and closes on its title: open while it is written, closed
+  once it ends. Its title counts the problems inside, and the walker opens
+  a section to show the problem it lands on. Sections do not nest: a
+  second `::group` ends the first, and one with no `::endgroup` ends with
+  the log.
+- `::add-mask::<value>` masks the value from that line on, on the server
   ([Masking](accounts.md#masking)).
 - `::stop-commands::<token>` acts on no command until a line that is
   `::<token>::` alone: the lines between are plain text, whatever they say.
-- A line that is not one of these, or a command kipp does not know, is
+  The server and the page read this alike, so a mask and what the page
+  draws never disagree.
+- A command kipp does not know, or a line that is not well formed, is
   plain text.
 
 GitHub's files (`GITHUB_ENV`, `GITHUB_OUTPUT`, `GITHUB_STEP_SUMMARY`) and

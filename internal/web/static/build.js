@@ -65,15 +65,74 @@ const classesOf = (s) =>
     .join(" ");
 
 const PROBLEM_COLOURS = ["red", "red-bright", "yellow", "yellow-bright"];
-const PROBLEM_WORDS = ["error", "Error", "ERROR", "FAIL", "panic:", "warning", "WARN"];
+const LABELS = { error: "Error", warning: "Warning", notice: "Notice", info: "Notice", debug: "Debug" };
+const KINDS = { error: "error", warning: "warning", notice: "notice", info: "notice", debug: "debug" };
 
-function fill(node, text) {
+function part(node, text, className) {
+  const span = document.createElement("span");
+  span.className = className;
+  span.textContent = text;
+  node.append(span);
+  return span;
+}
+
+function placeOf(props) {
+  if (!props.file) return "";
+  return props.file + (props.line ? ":" + props.line + (props.col ? ":" + props.col : "") : "");
+}
+
+function drawCommand(node, cmd) {
+  if (cmd.name === "group") {
+    node.className = "log-group";
+    node.groupHead = true;
+    node.members = [];
+    node.bad = 0;
+    node.role = "button";
+    node.tabIndex = 0;
+    part(node, "", "log-group-mark");
+    node.append(document.createTextNode(cmd.message));
+    node.count = part(node, "", "log-group-count");
+    node.append(document.createTextNode("\n"));
+    return;
+  }
+  if (cmd.name === "endgroup") {
+    node.className = "log-endgroup";
+    node.groupEnd = true;
+    node.hidden = true;
+    node.append(document.createTextNode("\n"));
+    return;
+  }
+  const kind = KINDS[cmd.name];
+  node.className = "cmd cmd-" + kind;
+  node.problem = kind === "error" || kind === "warning";
+  node.debug = kind === "debug";
+  part(node, LABELS[cmd.name], "cmd-label");
+  if (cmd.props.title) {
+    node.append(document.createTextNode(" "));
+    part(node, cmd.props.title, "cmd-title");
+    if (cmd.message) node.append(document.createTextNode(":"));
+  }
+  if (cmd.message) node.append(document.createTextNode(" " + cmd.message));
+  const place = placeOf(cmd.props);
+  if (place) {
+    node.append(document.createTextNode(" "));
+    part(node, place, "cmd-at");
+  }
+  node.append(document.createTextNode("\n"));
+}
+
+function fill(node, text, cmd, rules) {
   node.raw = bytes(text) + 1;
   node.textContent = "";
+  node.className = "";
   node.problem = false;
+  if (cmd && (Object.hasOwn(KINDS, cmd.name) || cmd.name === "group" || cmd.name === "endgroup")) {
+    drawCommand(node, cmd);
+    return;
+  }
   if (!text.includes("\x1b")) {
     node.textContent = text + "\n";
-    node.problem = PROBLEM_WORDS.some((w) => text.includes(w));
+    node.problem = problemLevel(text, rules) !== null;
     return;
   }
   const style = {};
@@ -84,10 +143,7 @@ function fill(node, text) {
     if (PROBLEM_COLOURS.includes(style.fg)) node.problem = true;
     const classes = classesOf(style);
     if (!classes) return node.append(document.createTextNode(run));
-    const span = document.createElement("span");
-    span.className = classes;
-    span.textContent = run;
-    node.append(span);
+    part(node, run, classes);
   };
   let at = 0;
   for (const m of text.matchAll(SEQUENCE)) {
@@ -97,7 +153,80 @@ function fill(node, text) {
   }
   put(text.slice(at));
   node.append(document.createTextNode("\n"));
-  node.problem = node.problem || PROBLEM_WORDS.some((w) => plain.includes(w));
+  node.problem = node.problem || problemLevel(plain, rules) !== null;
+}
+
+function rulesOf(pre) {
+  if (!pre.rules) {
+    let spec = null;
+    try {
+      spec = JSON.parse(pre.dataset.rules || "null");
+    } catch {
+    }
+    pre.rules = compileRules(spec);
+  }
+  return pre.rules;
+}
+
+function showGroup(head, open) {
+  head.dataset.open = open ? "1" : "0";
+  head.ariaExpanded = String(open);
+  head.members.forEach((m) => (m.hidden = !open));
+}
+
+function countGroup(head) {
+  head.count.textContent = head.bad ? " " + head.bad + (head.bad === 1 ? " problem" : " problems") : "";
+}
+
+function closeGroup(pre) {
+  const head = pre.group;
+  if (!head) return;
+  pre.group = null;
+  if (!head.opened) showGroup(head, false);
+}
+
+function settle(pre, node, cmd) {
+  if (cmd && (cmd.name === "group" || cmd.name === "endgroup")) closeGroup(pre);
+  if (node.groupHead) {
+    pre.group = node;
+    showGroup(node, true);
+    return;
+  }
+  const head = pre.group;
+  if (!head || node.groupEnd) return;
+  node.group = head;
+  node.hidden = head.dataset.open !== "1";
+  head.members.push(node);
+  if (node.problem) {
+    head.bad++;
+    countGroup(head);
+  }
+}
+
+function showDebug(details) {
+  const toggle = details.querySelector("[data-debug-toggle]");
+  if (toggle) toggle.hidden = false;
+}
+
+function markFailure(details) {
+  const pre = details.querySelector("pre[data-log]");
+  const chip = details.querySelector("[data-chip]");
+  if (!pre || pre.failMarked || !pre.dataset.done || !chip || chip.textContent !== "failed") return;
+  const nodes = pre.childNodes;
+  for (let i = nodes.length - 1; i >= 0; i--) {
+    const n = nodes[i];
+    if (n.groupHead || n.groupEnd || n.debug || n.textContent.trim() === "") continue;
+    pre.failMarked = true;
+    if (n.problem) return;
+    n.problem = true;
+    pre.bad = (pre.bad || 0) + 1;
+    if (n.group) {
+      n.group.bad++;
+      countGroup(n.group);
+    }
+    showProblems(details, pre);
+    return;
+  }
 }
 
 function cut(details, text) {
@@ -142,6 +271,7 @@ function showTail(details) {
   const last = [];
   const nodes = pre.childNodes;
   for (let i = nodes.length - 1; i >= 0 && last.length < TAIL_LINES; i--) {
+    if (nodes[i].debug) continue;
     const text = nodes[i].textContent.replace(/\n$/, "");
     if (text.trim() !== "") last.unshift(text);
   }
@@ -176,7 +306,11 @@ function stream(details, pre, midLine) {
       node = document.createElement("span");
       pre.append(node);
     }
-    fill(node, e.data);
+    if (!pre.commands) pre.commands = commandStream();
+    const cmd = ends ? pre.commands(e.data) : null;
+    fill(node, e.data, cmd, rulesOf(pre));
+    if (ends) settle(pre, node, cmd);
+    if (node.debug) showDebug(details);
     pre.held = (pre.held || 0) + node.raw;
     if (node.problem) pre.bad = (pre.bad || 0) + 1;
     if (began !== null) node.dataset.t = clockOf(began);
@@ -195,6 +329,8 @@ function stream(details, pre, midLine) {
     es.close();
     pre.stream = null;
     pre.dataset.done = "1";
+    closeGroup(pre);
+    markFailure(details);
   });
 }
 
@@ -216,6 +352,21 @@ function drop(pre) {
   pre.held -= gone.raw;
   if (gone.problem) pre.bad--;
   if (pre.current === gone) pre.current = null;
+  if (gone.groupHead) {
+    gone.members.forEach((m) => {
+      m.group = null;
+      m.hidden = false;
+    });
+    if (pre.group === gone) pre.group = null;
+  }
+  const head = gone.group;
+  if (head) {
+    head.members.splice(head.members.indexOf(gone), 1);
+    if (gone.problem) {
+      head.bad--;
+      countGroup(head);
+    }
+  }
   pre.firstChild.remove();
 }
 
@@ -238,6 +389,10 @@ function goProblem(details, pre, step) {
   const to = from < 0 ? (step > 0 ? 0 : all.length - 1) : (from + step + all.length) % all.length;
   if (pre.current) delete pre.current.dataset.current;
   const line = all[to];
+  if (line.group && line.group.dataset.open !== "1") {
+    line.group.opened = true;
+    showGroup(line.group, true);
+  }
   pre.current = line;
   line.dataset.current = "1";
   line.tabIndex = -1;
@@ -246,6 +401,15 @@ function goProblem(details, pre, step) {
   details.scrollIntoView({ block: "nearest" });
   line.focus({ preventScroll: true });
   showProblems(details, pre);
+}
+
+function toggleGroup(pre, target) {
+  let head = target;
+  while (head && head !== pre && !head.groupHead) head = head.parentNode;
+  if (!head || !head.groupHead) return false;
+  head.opened = true;
+  showGroup(head, head.dataset.open !== "1");
+  return true;
 }
 
 const pad = (n) => String(n).padStart(2, "0");
@@ -298,6 +462,7 @@ function syncChips(live) {
     if (!chip) return;
     chip.className = "status " + pair.slice(at + 1);
     chip.textContent = pair.slice(at + 1);
+    markFailure(details);
   });
 }
 
@@ -317,12 +482,27 @@ function reveal(details) {
   });
 }
 
-const opened = new Set();
-document.querySelectorAll("details.log").forEach((details) => {
-  details.addEventListener("toggle", () => (details.open ? follow(details) : pause(details)));
+function wire(details) {
+  if (details.wired) return;
+  details.wired = true;
   details.querySelectorAll("[data-problem]").forEach((button) => {
     button.addEventListener("click", () => goProblem(details, details.querySelector("pre[data-log]"), Number(button.dataset.problem)));
   });
+  const pre = details.querySelector("pre[data-log]");
+  const debug = details.querySelector("input[data-debug]");
+  if (debug && pre) debug.addEventListener("change", () => pre.classList.toggle("debug", debug.checked));
+  if (pre) {
+    pre.addEventListener("click", (e) => toggleGroup(pre, e.target));
+    pre.addEventListener("keydown", (e) => {
+      if ((e.key === "Enter" || e.key === " ") && toggleGroup(pre, e.target)) e.preventDefault();
+    });
+  }
+}
+
+const opened = new Set();
+document.querySelectorAll("details.log").forEach((details) => {
+  details.addEventListener("toggle", () => (details.open ? follow(details) : pause(details)));
+  wire(details);
   if (details.open) {
     opened.add(details.id);
     focus = details;
@@ -347,6 +527,7 @@ document.body.addEventListener("htmx:afterSwap", () => {
     }
   });
   syncChips(live);
+  document.querySelectorAll("details.log").forEach(wire);
   document.querySelectorAll("details.log[open]").forEach(follow);
   document.querySelectorAll("details.log").forEach(showTail);
 });

@@ -30,6 +30,16 @@ Added:
   commit, stages, tests newly failing and fixed); `test_history` lists a
   job's tests over its last builds, the ones that flip first.
 
+- A stage's `problems` key: `match:` regular expressions of lines the
+  build's page marks as problems, and `builtin: false` to turn off the
+  rules that read a line's words. A pattern that does not compile, or that
+  the page would read differently, fails the load naming the stage.
+- The build's page reads GitHub Actions' workflow commands: `::error` and
+  `::warning` are problems, drawn as their level, title, message and
+  place; `::notice` and `::info` are information; `::debug` lines are
+  hidden behind Show debug; `::group::` and `::endgroup::` make a
+  section, closed once it ends, whose title counts its problems and which
+  the walker opens. See docs/builds.md.
 - A stage masks a value of its own in its log by printing
   `::add-mask::<value>`, the workflow command of GitHub Actions: from that
   line on the value is `***` in every line of the stage, on the server,
@@ -86,6 +96,13 @@ Changed:
   waits shows "queued" on the queue page and its own. The job's timeout
   still runs from when the build leaves the queue. Builds made before keep
   their stamps.
+- A line of a log is a problem only on a sign that holds for any
+  language: drawn in red or yellow, an `::error` or `::warning`, the
+  `<path>:<line>: error:` form of compilers, a level word (`error`,
+  `warning`, `fatal`, `panic`) as the line's first word, or a
+  level field of a logfmt or JSON line; and the last line of a failed
+  stage always is. A word anywhere else in a line (`TestParseError`,
+  `errors.go`, `0 errors`, `FAIL`, `WARN`) no longer counts.
 - Every login gets the `Secure` cookies `__Host-kipp_session` and
   `__Host-kipp_device`. The cookies `kipp_local_session` and
   `kipp_local_device` that a browser on the server's own machine got over

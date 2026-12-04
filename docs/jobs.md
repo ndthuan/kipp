@@ -399,6 +399,7 @@ name is lower-case letters, digits, `.`, `-` and `_`, and may not be
 | `image` | With `runs_on`, the image of the container the stage runs in. |
 | `reuse` | Ends the stage `success` without running it when a green run of the same tree exists ([Reusing a green run](#reusing-a-green-run-reuse-and-fingerprint)). |
 | `locks` | Locks held while the stage runs, taken all at once before it starts ([locks](#concurrency-locks-timeout-and-retention)). In a stages file of a repo, only those the job's `stage_locks` names. |
+| `problems` | `match:` regular expressions of lines the build's page marks as problems, and `builtin: false` to turn off its rules that read a line's words ([Problems in a log](builds.md#problems-in-a-log)). |
 
 - Stages form a DAG through `needs`. Those that are ready run at once, up
   to the server's `--executors` (and a runner's executors). A stage is

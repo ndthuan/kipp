@@ -1,6 +1,7 @@
 import fs from "node:fs";
 
 const script = process.argv[2] || new URL("static/build.js", import.meta.url);
+const pageScript = () => fs.readFileSync(new URL("static/loglines.js", import.meta.url), "utf8") + "\n" + fs.readFileSync(script, "utf8");
 
 const opened = [];
 class FakeEventSource {
@@ -20,10 +21,12 @@ class FakeEventSource {
 }
 
 function fakePre(url) {
-  const pre = { dataset: { log: url }, childNodes: [], scrollHeight: 0, scrollTop: 0, clientHeight: 0, classes: new Set() };
+  const pre = { dataset: { log: url }, childNodes: [], scrollHeight: 0, scrollTop: 0, clientHeight: 0, classes: new Set(), listeners: {} };
   pre.classList = { toggle: (name, on) => (on ? pre.classes.add(name) : pre.classes.delete(name)) };
+  pre.addEventListener = (name, fn) => (pre.listeners[name] = fn);
   pre.append = (node) => {
     node.remove = () => pre.childNodes.splice(pre.childNodes.indexOf(node), 1);
+    node.parentNode = pre;
     pre.childNodes.push(node);
   };
   Object.defineProperty(pre, "firstChild", { get: () => pre.childNodes[0] || null });
@@ -42,7 +45,10 @@ function fakeNode() {
       node.children = [];
     },
   });
-  node.append = (...parts) => node.children.push(...parts);
+  node.append = (...parts) => {
+    parts.forEach((p) => (p.parentNode = node));
+    node.children.push(...parts);
+  };
   node.focus = (how) => focused.push({ node, how });
   node.scrollIntoView = (how) => scrolled.push({ node, how });
   return node;
@@ -63,9 +69,11 @@ function fakeLog(name) {
     chip: { className: "", textContent: "" },
     problems: { hidden: true },
     count: { textContent: "" },
+    debugToggle: { hidden: true },
+    debugBox: { checked: false, addEventListener: (_, fn) => (details.debugChanged = fn) },
     buttons: [-1, 1].map((step) => ({ dataset: { problem: String(step) }, addEventListener: (_, fn) => (details["click" + step] = fn) })),
     querySelector: (sel) =>
-      ({ "pre[data-log]": pre, "[data-cut]": cut, "[data-chip]": details.chip, "[data-problems]": details.problems, "[data-count]": details.count })[sel] || null,
+      ({ "pre[data-log]": pre, "[data-cut]": cut, "[data-chip]": details.chip, "[data-problems]": details.problems, "[data-count]": details.count, "[data-debug-toggle]": details.debugToggle, "input[data-debug]": details.debugBox })[sel] || null,
     querySelectorAll: (sel) => (sel === "[data-problem]" ? details.buttons : []),
     addEventListener() {},
   };
@@ -120,7 +128,7 @@ function check(ok, what) {
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
-new Function(fs.readFileSync(script, "utf8"))();
+new Function(pageScript())();
 await settle();
 
 const pre = logs.s.pre;
@@ -358,8 +366,8 @@ check(logs.prob.problems.hidden, "plain and green lines are no problem");
 const kinds = {
   "\x1b[31mred": true, "\x1b[91mbright red": true, "\x1b[33myellow": true, "\x1b[93mbright yellow": true,
   "\x1b[34mblue": false, "\x1b[1;38;5;196mindexed red": true, "ok \x1b[0m\x1b[1mbold only": false,
-  "error: x": true, "Error: x": true, "FAIL pkg": true, "panic: boom": true, "warning: x": true, "WARN x": true,
-  "a clean line": false, "\x1b[32mgreen with an error in it": true,
+  "error: x": true, "Error: x": true, "FAIL pkg": false, "TestParseError ok": false, "errors.go": false, "panic: boom": true, "warning: x": true, "WARN x": false, "Warning: x": true,
+  "a clean line": false, "\x1b[32mgreen with an error in it": false, "\x1b[32merror: green but a level first": true,
 };
 for (const [text, bad] of Object.entries(kinds)) {
   say(text);
@@ -407,6 +415,174 @@ check(logs.prob.cut.textContent.includes("Problems before the cut are not search
 logs.prob.click1();
 check(prob.current === null, "next with no problem does nothing");
 
+async function openLog(name, rules, states) {
+  logs[name] = fakeLog(name);
+  tails[name] = { hidden: true, textContent: "" };
+  if (rules) logs[name].pre.dataset.rules = rules;
+  sizes[name] = 0;
+  shown = [logs[name]];
+  live.dataset.logs = name;
+  live.dataset.open = name;
+  live.dataset.states = states || "";
+  afterSwap();
+  await settle();
+  const feed = opened[opened.length - 1];
+  let n = 0;
+  return {
+    details: logs[name],
+    pre: logs[name].pre,
+    feed,
+    say(data) {
+      feed.onmessage({ data, lastEventId: String(++n) });
+      return logs[name].pre.lastChild;
+    },
+  };
+}
+
+{
+  const { details, pre, say } = await openLog("cmd");
+  let line = say("::error file=app/main.go,line=3,col=7,title=Lint::unused x");
+  check(line.textContent === "Error Lint: unused x app/main.go:3:7\n", "an ::error is drawn as its level, title, message and place, got " + JSON.stringify(line.textContent));
+  check(line.problem && line.className === "cmd cmd-error", "an ::error is a problem drawn as an error");
+  line = say("::warning::careful%0Anow");
+  check(line.problem && line.textContent === "Warning careful\nnow\n", "a ::warning is a problem with its escapes decoded, got " + JSON.stringify(line.textContent));
+  const notice = say("::notice title=T::fyi");
+  const info = say("::info title=T::fyi");
+  check(!notice.problem && !info.problem, "::notice and ::info are not problems");
+  check(notice.className === info.className && notice.textContent === info.textContent && notice.textContent === "Notice T: fyi\n", "::info is drawn as ::notice is, got " + JSON.stringify(info.textContent));
+  check(details.debugToggle.hidden, "the debug toggle stays hidden while the log has no debug line");
+  line = say("::debug::trace here");
+  check(!line.problem && line.className === "cmd cmd-debug" && line.debug, "a ::debug line is drawn as debug, not a problem");
+  check(!details.debugToggle.hidden, "a debug line shows the toggle");
+  check(!tails.cmd.textContent.includes("trace here"), "a debug line is not in the tail of a log, got " + JSON.stringify(tails.cmd.textContent));
+  check(!pre.classes.has("debug"), "debug lines are hidden until the toggle is ticked");
+  details.debugBox.checked = true;
+  details.debugChanged();
+  check(pre.classes.has("debug"), "the toggle shows the debug lines");
+  for (const name of ["toString", "constructor", "__proto__"]) {
+    line = say("::" + name + "::x");
+    check(line.textContent === "::" + name + "::x\n" && !line.className, "a command named like a property of every object is plain text: " + name);
+  }
+  line = say("::frobnicate::x");
+  check(line.textContent === "::frobnicate::x\n" && !line.problem, "an unknown command is plain text");
+  line = say("::error file=a::");
+  check(line.problem && line.textContent === "Error a\n", "a command with no message is drawn with its place, got " + JSON.stringify(line.textContent));
+  line = say("::error file::m");
+  check(line.textContent === "::error file::m\n", "a malformed command is plain text");
+  check(details.count.textContent === "3 problems", "the count holds ::error and ::warning only, got " + details.count.textContent);
+  say("::stop-commands::tk-9");
+  line = say("::error::not now");
+  check(!line.problem && line.textContent === "::error::not now\n", "a command after ::stop-commands is plain text");
+  line = say("::group::not a group");
+  check(!line.groupHead, "no group starts while commands are stopped");
+  say("::tk-9::");
+  line = say("::error::now");
+  check(line.problem && line.className === "cmd cmd-error", "commands are read again after the token");
+}
+
+{
+  const { details, pre, feed, say } = await openLog("grp");
+  const head = say("::group::Install deps");
+  check(head.groupHead && head.textContent.startsWith("Install deps"), "a ::group line is the header of a section, got " + JSON.stringify(head.textContent));
+  check(head.dataset.open === "1", "a group that is still streaming is open");
+  const a = say("inside one");
+  const bad = say("error: inside two");
+  check(a.group === head && !a.hidden, "the lines after the header are its group, shown while it streams");
+  check(head.count.textContent === " 1 problem", "the header counts the problems inside, got " + JSON.stringify(head.count.textContent));
+  const end = say("::endgroup::");
+  check(end.hidden && !end.group, "::endgroup is not shown");
+  check(head.dataset.open === "0" && a.hidden && bad.hidden, "a closed group is collapsed");
+  const after = say("after the group");
+  check(!after.group && !after.hidden, "a line after ::endgroup is in no group");
+  const first = say("::group::First");
+  const f1 = say("error: in first");
+  const second = say("::group::Second");
+  check(first.dataset.open === "0" && f1.hidden, "a second ::group closes the first");
+  check(!second.group && second.dataset.open === "1", "groups do not nest");
+  const s1 = say("in second");
+  pre.listeners.click({ target: second });
+  const s2 = say("written while closed");
+  check(second.dataset.open === "0" && s2.hidden && s2.group === second, "a line of a group the reader closed while it streams is hidden with it");
+  pre.listeners.click({ target: second });
+  check(!s2.hidden && !s1.hidden, "and shown when it is opened again");
+  pre.listeners.click({ target: second });
+  details.chip = { className: "", textContent: "success" };
+  feed.listeners.end();
+  check(second.dataset.open === "0" && s1.hidden, "a group open at the end of the log is closed with it");
+  check(details.count.textContent === "2 problems", "the problems inside groups are counted by the walker, got " + details.count.textContent);
+  details.click1();
+  check(pre.current === bad && head.dataset.open === "1" && !bad.hidden && !a.hidden, "the walker opens the group of the problem it lands on");
+  details.click1();
+  check(pre.current === f1 && first.dataset.open === "1", "and the next group too");
+  check(head.dataset.open === "1", "a group the walker opened stays open");
+  pre.listeners.click({ target: second.children[1] });
+  check(second.dataset.open === "1" && !s1.hidden, "a click on a header opens its group");
+  pre.listeners.click({ target: second });
+  check(second.dataset.open === "0" && s1.hidden, "and a second click closes it");
+  let prevented = false;
+  pre.listeners.keydown({ key: "Enter", target: second, preventDefault: () => (prevented = true) });
+  check(second.dataset.open === "1" && prevented, "Enter on a header opens it");
+  prevented = false;
+  pre.listeners.keydown({ key: "Enter", target: s1, preventDefault: () => (prevented = true) });
+  check(!prevented, "Enter elsewhere is left alone");
+  check(second.ariaExpanded === "true" && second.role === "button" && second.tabIndex === 0, "a header is a button that says whether it is open");
+}
+
+{
+  const { pre, say } = await openLog("trimmed");
+  const head = say("::group::Big");
+  const member = say("error: kept");
+  say("::endgroup::");
+  check(member.hidden, "the member is collapsed");
+  for (let i = 0; i < 5000; i++) say("fill " + i);
+  check(!pre.childNodes.includes(head) && !pre.childNodes.includes(member), "the old lines are dropped");
+  const late = await openLog("trimmed2");
+  const h2 = late.say("::group::Long");
+  const m2 = late.say("warning: inside");
+  late.say("::endgroup::");
+  for (let i = 0; i < 4998; i++) late.say("x" + i);
+  check(late.pre.childNodes[0] === m2 && !m2.hidden && m2.group === null, "a member whose header was dropped is shown and in no group");
+  check(h2.members.length === 0 || !late.pre.childNodes.includes(h2), "the dropped header is gone");
+}
+
+{
+  const { details, pre, feed, say } = await openLog("fail", "", "fail=failed");
+  say("compiling");
+  const last = say("make: *** [all] Stopped");
+  say("");
+  check(!last.problem, "a line no rule marks is no problem while the log streams");
+  feed.listeners.end();
+  check(last.problem && details.count.textContent === "1 problem", "the last line of a failed stage is a problem, got " + details.count.textContent);
+  feed.listeners.end();
+  check(pre.bad === 1, "it is counted once");
+  const ok = await openLog("fine", "", "fine=success");
+  ok.say("done");
+  ok.feed.listeners.end();
+  check(!ok.pre.lastChild.problem, "the last line of a stage that did not fail is no problem");
+  const late = await openLog("lately", "", "");
+  const lastLate = late.say("it broke");
+  late.feed.listeners.end();
+  check(!lastLate.problem, "a stage not known to have failed marks nothing");
+  live.dataset.states = "lately=failed";
+  afterSwap();
+  check(lastLate.problem, "a stage that is known to have failed later marks its last line then");
+  const already = await openLog("already", "", "already=failed");
+  const e = already.say("error: the cause");
+  already.say("::endgroup::");
+  already.feed.listeners.end();
+  check(e.problem && already.pre.bad === 1, "a last line that is a problem already is not counted twice");
+}
+
+{
+  const { say } = await openLog("rules", JSON.stringify({ match: ["^--- FAIL:"], builtin: false }));
+  check(!say("error: not a problem here").problem, "builtin: false drops the word rules");
+  check(say("--- FAIL: TestX (0.00s)").problem, "a match: pattern marks a line");
+  check(say("\x1b[31mred still").problem, "colour stays with builtin: false");
+  check(say("::warning::still").problem, "::warning stays with builtin: false");
+  const bad = await openLog("badrules", "{not json");
+  check(bad.say("error: x").problem, "rules that cannot be read leave the built-in ones");
+}
+
 const stored = {};
 async function startWith(wide, kept, broken) {
   boxes[0] = { checked: !wide, addEventListener() {} };
@@ -422,7 +598,7 @@ async function startWith(wide, kept, broken) {
   };
   shown = [];
   globalThis.document.querySelectorAll = select;
-  new Function(fs.readFileSync(script, "utf8"))();
+  new Function(pageScript())();
   await settle();
   return boxes[0].checked;
 }

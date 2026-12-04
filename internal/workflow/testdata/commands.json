@@ -41,6 +41,11 @@
     "want": [{"name": "error", "props": {}, "message": "%0A"}]
   },
   {
+    "what": "a key named like a property of every object, and a key given twice",
+    "lines": ["::error __proto__=x,constructor=y,line=1,line=2::m"],
+    "want": [{"name": "error", "props": {"__proto__": "x", "constructor": "y", "line": "2"}, "message": "m"}]
+  },
+  {
     "what": "the message runs to the end of the line, :: and all",
     "lines": ["::error::a :: b::c", "::error title=t::"],
     "want": [{"name": "error", "props": {}, "message": "a :: b::c"}, {"name": "error", "props": {"title": "t"}, "message": ""}]

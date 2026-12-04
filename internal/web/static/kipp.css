@@ -406,6 +406,21 @@
     user-select: none;
   }
 
+  .log pre > [hidden], .log pre.times > span[hidden] { display: none; }
+  .log pre:not(.debug) > .cmd-debug { display: none; }
+  .log pre .cmd-label { font-weight: var(--weight-bold); }
+  .log pre .cmd-title { font-weight: var(--weight-medium); }
+  .log pre > .cmd-error .cmd-label { color: var(--bad); }
+  .log pre > .cmd-warning .cmd-label { color: var(--warn); }
+  .log pre > .cmd-notice .cmd-label { color: var(--busy); }
+  .log pre > .cmd-debug, .log pre .cmd-at { color: var(--fg-subtle); }
+  .log pre > .log-group { cursor: pointer; font-weight: var(--weight-medium); }
+  .log pre > .log-group:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .log pre .log-group-mark::after { content: "\25BE\a0"; }
+  .log pre > .log-group[data-open="0"] .log-group-mark::after { content: "\25B8\a0"; }
+  .log pre .log-group-count { color: var(--bad); font-weight: var(--weight-normal); }
+  .log-note .check + .check { margin-left: 0; }
+  .log-note .check[hidden] { display: none; }
   .log pre .ansi-b { font-weight: var(--weight-bold); }
   .log pre .ansi-dim { opacity: 0.7; }
   .log pre .ansi-i { font-style: italic; }

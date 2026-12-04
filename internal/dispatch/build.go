@@ -196,6 +196,9 @@ func (d *Dispatcher) prepare(ctx context.Context, b *store.Build, job *config.Jo
 	if e.dag, err = pipeline.New(needs, on); err != nil {
 		return err
 	}
+	if err := d.keepProblems(b, e.stages); err != nil {
+		return fmt.Errorf("keeping the stages' problems for the page: %w", err)
+	}
 	return d.st.PutStages(ctx, b.ID, names, needs)
 }
 

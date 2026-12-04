@@ -157,6 +157,7 @@ type Stage struct {
 	Cache          []CacheSpec       `yaml:"cache"`
 	Reuse          *Reuse            `yaml:"reuse"`
 	Locks          []string          `yaml:"locks"`
+	Problems       *StageProblems    `yaml:"problems"`
 }
 
 // Remote reports whether the stage runs somewhere other than the server.
@@ -698,6 +699,9 @@ func (s *Stage) check() error {
 		return err
 	}
 	if err := checkLockList("stage "+s.Name+": locks", s.Locks); err != nil {
+		return err
+	}
+	if err := s.Problems.check(s.Name); err != nil {
 		return err
 	}
 	return s.Metrics.check(s.Name)

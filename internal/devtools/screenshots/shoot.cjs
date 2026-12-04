@@ -40,13 +40,21 @@ stages:
   e2e:
     needs: [lint, unit]
     junit: "reports/*.xml"
+    problems:
+      match: ['^FAIL ']
     run: |
       mkdir -p reports
+      echo '::group::Start the test server'
       echo 'starting the test server on :4010'
+      echo 'seeded 3 customers and 5 orders'
+      echo 'ready in 0.8s'
+      echo '::endgroup::'
+      echo '::debug::payment provider stub answers on /stub/v2'
       echo 'PASS  checkout/pays-with-card (2.1s)'
+      echo '::warning file=checkout/coupon.spec.ts,line=18,title=Slow test::applies-coupon took 1.4s of its 1.5s budget'
       echo 'PASS  checkout/applies-coupon (1.4s)'
       echo 'FAIL  checkout/refunds-a-partial-order (3.0s)'
-      echo '      expected status 200, got 409: refund exceeds captured amount'
+      echo '::error file=checkout/refund.spec.ts,line=42,col=7,title=refunds-a-partial-order::expected status 200, got 409: refund exceeds captured amount'
       echo '2 passed, 1 failed'
       cat > reports/e2e.xml <<'XML'
       <testsuite name="checkout" tests="3" failures="1">
@@ -166,6 +174,7 @@ async function main() {
     await shot(page, "home");
     await shot(page, "overview", { full: true });
     await failedBuild(page);
+    for (let i = 0; i < 3; i++) await page.locator("#log-e2e [data-problem='1']").click();
     await shot(page, "build", { full: true });
     await page.goto(`${base}/jobs`);
     await shot(page, "job-list", { full: true });

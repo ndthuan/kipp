@@ -1,14 +1,18 @@
 package dispatch
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"slices"
 	"sync"
 
 	"github.com/ndthuan/kipp/internal/config"
 	"github.com/ndthuan/kipp/internal/mask"
+	"github.com/ndthuan/kipp/internal/store"
 	"github.com/ndthuan/kipp/internal/workflow"
 )
 
@@ -89,4 +93,29 @@ func (c *commandWriter) Write(p []byte) (int, error) { return c.commands.Write(p
 
 func (c *commandWriter) flush() error {
 	return errors.Join(c.commands.Flush(), c.masked.Flush())
+}
+
+func (d *Dispatcher) keepProblems(b *store.Build, stages []*config.Stage) error {
+	for _, s := range stages {
+		if s.Problems == nil {
+			continue
+		}
+		data, err := json.Marshal(s.Problems)
+		if err != nil {
+			return err
+		}
+		p := d.LogPath(b.Job, b.Number, s.Name) + config.ProblemsSuffix
+		if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
+			return err
+		}
+		f, err := OpenLog(p, os.O_CREATE|os.O_WRONLY|os.O_TRUNC)
+		if err != nil {
+			return err
+		}
+		_, err = f.Write(data)
+		if err := errors.Join(err, f.Close()); err != nil {
+			return err
+		}
+	}
+	return nil
 }

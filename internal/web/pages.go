@@ -829,6 +829,7 @@ type logView struct {
 	Name   string
 	Open   bool
 	Status store.StageStatus
+	Rules  string
 }
 
 func (s *Site) buildPage(w http.ResponseWriter, r *http.Request, u *store.User) {
@@ -953,7 +954,7 @@ func (s *Site) logs(ctx context.Context, u *store.User, v *api.BuildView) []logV
 	for _, st := range v.Stages {
 		open := worthReading(st.Status)
 		anyOpen = anyOpen || open
-		out = append(out, logView{Name: st.Name, Open: open, Status: st.Status})
+		out = append(out, logView{Name: st.Name, Open: open, Status: st.Status, Rules: s.problemRules(ctx, u, v.Build.ID, st.Name)})
 	}
 	if last := len(out) - 1; !anyOpen && last >= first && v.Build.Status.Terminal() {
 		out[last].Open = true
