@@ -18,7 +18,7 @@ import (
 
 const runnerUsage = `runner --url <server> --workdir <dir> [--token <token> | --token -] [--shell sh]
        kipp runner add <name> --labels <a,b> [--executors N] [--weight N] --data <dir>
-       kipp runner set <name> [--labels <a,b>] [--executors N] [--weight N] [--disable | --enable] --data <dir>
+       kipp runner set <name> [--name <new>] [--labels <a,b>] [--executors N] [--weight N] [--disable | --enable] --data <dir>
        kipp runner token <name> --data <dir>
        kipp runner rm <name> --data <dir>
        kipp runner ls --data <dir>
@@ -43,6 +43,7 @@ func cmdRunner(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	fs := newFlags(runnerUsage, stderr)
 	data := fs.String("data", "", "the server's data `directory` (required)")
+	rename := fs.String("name", "", "a new `name` for the runner, which keeps its token")
 	labels := fs.String("labels", "", "`labels`, comma-separated, a stage's runs_on chooses the runner by")
 	executors := fs.Int("executors", 1, "how many stages it runs at once, 0 for no limit; of the runner built-in, the server's own limit, at least 1")
 	weight := fs.Int("weight", 0, "its rank in placement: of the runners that match a stage and are free, the highest takes it; equal weights go to the one idle longest")
@@ -52,7 +53,7 @@ func cmdRunner(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if err != nil {
 		return exitFor(err)
 	}
-	af := runnerFlags{labels: *labels, executors: *executors, weight: *weight, disable: *disable, enable: *enable, given: given(fs)}
+	af := runnerFlags{name: *rename, labels: *labels, executors: *executors, weight: *weight, disable: *disable, enable: *enable, given: given(fs)}
 	return onStore("runner", *data, fs.Usage, stderr, runnerAction(positional, af, stdout))
 }
 
@@ -61,6 +62,7 @@ func isRunnerAdmin(args []string) bool {
 }
 
 type runnerFlags struct {
+	name            string
 	labels          string
 	executors       int
 	weight          int
@@ -123,14 +125,16 @@ func runnerSet(ctx context.Context, st *store.Store, name string, af runnerFlags
 		return fmt.Errorf("no runner called %s", name)
 	case errors.Is(err, api.ErrBadInput):
 		return refused(strings.TrimPrefix(err.Error(), api.ErrBadInput.Error()+": "))
+	case errors.Is(err, api.ErrConflict):
+		return refused(strings.TrimPrefix(err.Error(), api.ErrConflict.Error()+": "))
 	case err != nil:
 		return err
 	}
-	return record(ctx, st, "runner.set", name, api.RunnerDetail(a))
+	return record(ctx, st, "runner.set", a.Name, api.RenamedDetail(name, a))
 }
 
 func builtInSet(ctx context.Context, st *store.Store, af runnerFlags) error {
-	if af.given["labels"] || af.given["weight"] || af.disable || af.enable || !af.given["executors"] {
+	if af.given["name"] || af.given["labels"] || af.given["weight"] || af.disable || af.enable || !af.given["executors"] {
 		return refused("the built-in runner takes --executors alone: stages that name no runs_on run on it")
 	}
 	if err := api.SetBuiltIn(ctx, st, af.executors); err != nil {
@@ -140,7 +144,7 @@ func builtInSet(ctx context.Context, st *store.Store, af runnerFlags) error {
 }
 
 func (af runnerFlags) edit() (api.RunnerEdit, error) {
-	var ed api.RunnerEdit
+	ed := api.RunnerEdit{Name: af.name}
 	if af.disable && af.enable {
 		return ed, refused("--disable or --enable, not both")
 	}
@@ -165,6 +169,9 @@ func (af runnerFlags) edit() (api.RunnerEdit, error) {
 }
 
 func (af runnerFlags) apply(a *store.Runner) error {
+	if af.given["name"] {
+		return refused("--name renames a runner with kipp runner set; kipp runner add takes the name as its argument")
+	}
 	ed, err := af.edit()
 	if err != nil {
 		return err

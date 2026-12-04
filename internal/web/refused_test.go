@@ -41,13 +41,13 @@ var refusedCases = map[string]refusedCase{
 		user: "alice", path: "/account/tokens", code: http.StatusBadRequest, button: "Make a token",
 		fields: url.Values{"label": {"ci"}, "days": {"7"}},
 		filled: []string{`name="label" maxlength="100" value="ci"`, `<option value="90" selected>`},
-		closed: []string{"Change the password"},
+		closed: []string{"Update the password"},
 	},
 	"make a token with no lifetime": {
 		user: "alice", path: "/account/tokens", code: http.StatusBadRequest, button: "Make a token",
 		fields: url.Values{"label": {"ci"}},
 		filled: []string{`name="label" maxlength="100" value="ci"`, "pick how long the token lasts"},
-		closed: []string{"Change the password"},
+		closed: []string{"Update the password"},
 	},
 	"make a token for a user with a lifetime not offered": {
 		user: "admin", path: "/admin/users/bob/tokens", code: http.StatusBadRequest, button: "Make a token",
@@ -59,10 +59,10 @@ var refusedCases = map[string]refusedCase{
 		fields: url.Values{"name": {"9LOGIN"}, "kind": {"userpass"}, "scopes": {"global"},
 			"value": {refillValue}, "user": {refillUser}, "password": {refillPassword}},
 		filled: []string{`value="9LOGIN"`, `<option value="userpass" selected>`, `<option value="global" selected>`},
-		closed: []string{"Change"},
+		closed: []string{"Edit"},
 	},
 	"change a secret's scopes to one that is not a scope": {
-		user: "admin", path: "/admin/secrets/DEPLOY_KEY/scopes", code: http.StatusBadRequest, button: "Change",
+		user: "admin", path: "/admin/secrets/DEPLOY_KEY/scopes", code: http.StatusBadRequest, button: "Edit",
 		fields: url.Values{"scopes": {"group:Bad!"}},
 		filled: []string{`<option value="group:Bad!" selected>`, "a group name is"},
 		closed: []string{"Set a secret"},

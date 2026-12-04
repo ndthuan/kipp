@@ -9,7 +9,9 @@ import (
 
 // Runner is a standing runner: registered by an admin with its labels and a
 // token, run by whoever runs its machine. Only the token's hash is kept.
+// ID is its own for good; Name is what people call it, and may change.
 type Runner struct {
+	ID                int64
 	Name              string
 	Labels            []string
 	Executors         int
@@ -21,7 +23,7 @@ type Runner struct {
 	OS, Arch, Version string
 }
 
-const runnerCols = `name, labels, executors, weight, enabled, token_hash, created_at, last_seen_at, os, arch, version`
+const runnerCols = `id, name, labels, executors, weight, enabled, token_hash, created_at, last_seen_at, os, arch, version`
 
 // PutRunner adds the runner, or replaces the one of that name and keeps
 // when it was added and what was seen of it.
@@ -59,6 +61,31 @@ func (s *Store) DeleteRunner(ctx context.Context, name string) error {
 	return requireChange(s.db.ExecContext(ctx, `DELETE FROM runners WHERE name = ?`, name))
 }
 
+// ErrNameTaken is a name another one already has.
+var ErrNameTaken = errors.New("the name is taken")
+
+// RenameRunner gives the runner called from the name to, keeping its id,
+// its token and everything else of it.
+func (s *Store) RenameRunner(ctx context.Context, from, to string) error {
+	return s.inTx(ctx, func(tx *sql.Tx) error {
+		var n int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM runners WHERE name = ?`, to).Scan(&n); err != nil {
+			return err
+		}
+		if n > 0 && from != to {
+			return ErrNameTaken
+		}
+		return requireChange(tx.ExecContext(ctx, `UPDATE runners SET name = ? WHERE name = ?`, to, from))
+	})
+}
+
+// SetRunnerSeenID is SetRunnerSeen of the runner whose id is id, whatever
+// it is called now.
+func (s *Store) SetRunnerSeenID(ctx context.Context, id int64, at time.Time, os, arch, version string) error {
+	return requireChange(s.db.ExecContext(ctx, `UPDATE runners SET last_seen_at = ?, os = ?, arch = ?, version = ? WHERE id = ?`,
+		ts(at), os, arch, version, id))
+}
+
 // SetRunnerSeen records that the runner connected at at, and what it said
 // of itself.
 func (s *Store) SetRunnerSeen(ctx context.Context, name string, at time.Time, os, arch, version string) error {
@@ -70,7 +97,7 @@ func scanRunner(row scanner) (*Runner, error) {
 	var a Runner
 	var labels, created string
 	var seen sql.NullString
-	if err := row.Scan(&a.Name, &labels, &a.Executors, &a.Weight, &a.Enabled, &a.TokenHash, &created, &seen, &a.OS, &a.Arch, &a.Version); err != nil {
+	if err := row.Scan(&a.ID, &a.Name, &labels, &a.Executors, &a.Weight, &a.Enabled, &a.TokenHash, &created, &seen, &a.OS, &a.Arch, &a.Version); err != nil {
 		return nil, err
 	}
 	var err error

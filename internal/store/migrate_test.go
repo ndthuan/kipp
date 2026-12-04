@@ -14,6 +14,7 @@ import (
 
 var migrationSums = []string{
 	"c19b31b931c409639134253abfc5ad85e4caa43eb08209b14b2387c7e90fb02d",
+	"3d9572da765c55d6a7c5086c34dac8dd5df1256ac091c02c4e329b6789000ab3",
 }
 
 func TestMigrationsAreAppendOnly(t *testing.T) {
@@ -284,5 +285,32 @@ func TestAFailedUpgradeLeavesTheDatabaseAsItWas(t *testing.T) {
 			t.Fatalf("%s: part of the failed upgrade stayed", name)
 		}
 		must(t, s.Close())
+	}
+}
+
+func TestTheUpgradeThatGivesRunnersAnIDKeepsEveryRunner(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "db.sqlite")
+	withMigrations(t, migrations[:1], func() {
+		s, err := Open(path)
+		must(t, err)
+		for _, q := range []string{
+			`INSERT INTO runners (name, labels, executors, enabled, token_hash, created_at, os, weight) VALUES ('b', '["linux"]', 2, 1, 'hb', '2026-01-02T00:00:00.000000000Z', 'linux', 3)`,
+			`INSERT INTO runners (name, labels, executors, enabled, token_hash, created_at) VALUES ('a', '[]', 1, 0, 'ha', '2026-01-01T00:00:00.000000000Z')`,
+		} {
+			_, err = s.db.ExecContext(ctx, q)
+			must(t, err)
+		}
+		must(t, s.Close())
+	})
+	s, err := Open(path)
+	must(t, err)
+	defer func() { must(t, s.Close()) }()
+	rs, err := s.Runners(ctx)
+	must(t, err)
+	if len(rs) != 2 || rs[0].Name != "a" || rs[1].Name != "b" || rs[0].ID == 0 || rs[0].ID == rs[1].ID {
+		t.Fatalf("%+v", rs)
+	}
+	if b := rs[1]; b.Executors != 2 || b.Weight != 3 || b.OS != "linux" || !b.Enabled || b.TokenHash != "hb" || len(b.Labels) != 1 {
+		t.Fatalf("b lost what it had: %+v", b)
 	}
 }

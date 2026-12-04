@@ -90,7 +90,7 @@ func (h *Hub) connect(w http.ResponseWriter, r *http.Request, id Identity) {
 	now := h.o.Now()
 	kill := h.connected(id, &req, now)
 	if id.Build == 0 && h.o.Seen != nil {
-		h.o.Seen(r.Context(), id.Name, req.OS, req.Arch, req.Version, now)
+		h.o.Seen(r.Context(), id.ID, req.OS, req.Arch, req.Version, now)
 	}
 	answer(w, runnerproto.ConnectResponse{
 		Name: id.Name, Labels: id.Labels, Executors: id.Executors, ServerVersion: h.o.Version,
@@ -206,7 +206,7 @@ func (h *Hub) log(w http.ResponseWriter, r *http.Request, s *stage) {
 		return
 	}
 	if _, err := io.Copy(s.out, r.Body); err != nil && !errors.Is(err, errClosed) {
-		h.o.Log.Warn("reading a stage's log from its runner", "runner", s.runner.Name, "stage", s.label(), "err", err)
+		h.o.Log.Warn("reading a stage's log from its runner", "runner", s.name, "stage", s.label(), "err", err)
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -257,7 +257,7 @@ func (h *Hub) inputs(w http.ResponseWriter, r *http.Request, s *stage) {
 	}
 	w.Header().Set("Content-Type", runnerproto.JunitType)
 	if err := artifacts.Tar(w, dir); err != nil {
-		h.o.Log.Warn("sending a stage's inputs to its runner", "runner", s.runner.Name, "stage", s.label(), "err", err)
+		h.o.Log.Warn("sending a stage's inputs to its runner", "runner", s.name, "stage", s.label(), "err", err)
 	}
 }
 

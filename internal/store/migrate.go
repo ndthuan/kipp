@@ -148,6 +148,16 @@ CREATE TABLE pending_afters (
   build_id INTEGER NOT NULL REFERENCES builds(id) ON DELETE CASCADE, job TEXT NOT NULL,
   PRIMARY KEY (build_id, job));
 CREATE TABLE pending_crons (job TEXT PRIMARY KEY);
+`, `
+CREATE TABLE runners_new (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, labels TEXT NOT NULL DEFAULT '[]',
+  executors INTEGER NOT NULL DEFAULT 1, enabled INTEGER NOT NULL DEFAULT 1, token_hash TEXT NOT NULL UNIQUE,
+  created_at TEXT NOT NULL, last_seen_at TEXT, os TEXT NOT NULL DEFAULT '', arch TEXT NOT NULL DEFAULT '',
+  version TEXT NOT NULL DEFAULT '', weight INTEGER NOT NULL DEFAULT 0);
+INSERT INTO runners_new (name, labels, executors, enabled, token_hash, created_at, last_seen_at, os, arch, version, weight)
+  SELECT name, labels, executors, enabled, token_hash, created_at, last_seen_at, os, arch, version, weight FROM runners ORDER BY created_at, name;
+DROP TABLE runners;
+ALTER TABLE runners_new RENAME TO runners;
 `}
 
 // Upgrade is what Open did to the schema of the database it opened.

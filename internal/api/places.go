@@ -241,6 +241,7 @@ func (s *Service) AddRunner(ctx context.Context, u *store.User, sess *store.Sess
 // RunnerEdit is a change to a standing runner, from kipp runner set and the
 // Runners page alike; a field left nil stays as it is.
 type RunnerEdit struct {
+	Name      string
 	Labels    []string
 	Executors *int
 	Weight    *int
@@ -248,11 +249,16 @@ type RunnerEdit struct {
 }
 
 // EditRunner makes ed on the standing runner called name and keeps it. One
-// no stage could be placed on is refused as ErrBadInput, and nothing kept.
+// no stage could be placed on is refused as ErrBadInput, and nothing kept;
+// a new Name another runner has is ErrConflict. A rename keeps the runner's
+// token, and a runner online stays connected through it.
 func EditRunner(ctx context.Context, st *store.Store, name string, ed RunnerEdit) (*store.Runner, error) {
 	a, err := st.Runner(ctx, name)
 	if err != nil {
 		return nil, missing(err)
+	}
+	if ed.Name != "" {
+		a.Name = ed.Name
 	}
 	if ed.Labels != nil {
 		a.Labels = ed.Labels
@@ -269,7 +275,24 @@ func EditRunner(ctx context.Context, st *store.Store, name string, ed RunnerEdit
 	if err := runnerhub.CheckRunner(a.Name, a.Labels, a.Executors); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrBadInput, err)
 	}
+	if a.Name != name {
+		err := st.RenameRunner(ctx, name, a.Name)
+		if errors.Is(err, store.ErrNameTaken) {
+			return nil, fmt.Errorf("%w: a runner called %s is there already", ErrConflict, a.Name)
+		}
+		if err != nil {
+			return nil, missing(err)
+		}
+	}
 	return a, st.PutRunner(ctx, *a)
+}
+
+// RenamedDetail is RunnerDetail of a runner that was called from before.
+func RenamedDetail(from string, a *store.Runner) string {
+	if from == a.Name {
+		return RunnerDetail(a)
+	}
+	return "renamed from " + from + ", " + RunnerDetail(a)
 }
 
 // SetRunner changes a standing runner, in effect at once: a disabled one
@@ -282,7 +305,7 @@ func (s *Service) SetRunner(ctx context.Context, u *store.User, sess *store.Sess
 	if err != nil {
 		return err
 	}
-	s.record(ctx, u.Name, "runner.set", name, RunnerDetail(a))
+	s.record(ctx, u.Name, "runner.set", a.Name, RenamedDetail(name, a))
 	s.placesChanged(ctx)
 	return nil
 }

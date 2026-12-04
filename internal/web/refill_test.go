@@ -124,7 +124,7 @@ var refillCases = map[string]refillCase{
 		carried:  url.Values{"label": {"ci"}, "days": {"30"}},
 		filled:   []string{`name="label" maxlength="100" value="ci"`, `<option value="30" selected>`},
 		unfilled: []string{`<option value="90" selected>`},
-		closed:   []string{"Change the password"},
+		closed:   []string{"Update the password"},
 	},
 	"make a token for a user": {
 		user: "admin", path: "/admin/users/bob/tokens", back: "/admin/users/bob", button: "Make a token",
@@ -140,10 +140,10 @@ var refillCases = map[string]refillCase{
 		carried:  url.Values{"name": {"LOGIN"}, "kind": {"userpass"}, "scopes": {"smoke", "ask"}},
 		filled:   []string{`name="name" value="LOGIN"`, `<option value="userpass" selected>`, `<option value="smoke" selected>`, `<option value="ask" selected>`},
 		unfilled: []string{`<option value="text" selected>`},
-		closed:   []string{"Change"},
+		closed:   []string{"Edit"},
 	},
 	"change a secret's scopes": {
-		user: "admin", path: "/admin/secrets/DEPLOY_KEY/scopes", back: "/admin/secrets", button: "Change", of: "DEPLOY_KEY",
+		user: "admin", path: "/admin/secrets/DEPLOY_KEY/scopes", back: "/admin/secrets", button: "Edit", of: "DEPLOY_KEY",
 		fields:  url.Values{"scopes": {"smoke"}},
 		carried: url.Values{"scopes": {"smoke"}},
 		filled:  []string{`<option value="smoke" selected>`},

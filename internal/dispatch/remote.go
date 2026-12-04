@@ -134,7 +134,7 @@ func (d *Dispatcher) startOn(ctx context.Context, b *store.Build, e *buildEnv, s
 	if d.opts.Hub == nil {
 		return nil, errors.New("this server takes no runners")
 	}
-	who, workspace := runnerhub.Who{Name: c.Name}, filepath.Join(b.Job, strconv.Itoa(b.Number))
+	who, ranOn, workspace := runnerhub.Who{ID: c.ID}, c.Name, filepath.Join(b.Job, strconv.Itoa(b.Number))
 	if c.Kind == placement.KindEngine {
 		name, err := d.opts.Engines.Acquire(ctx, b, c.Name, s.Image, out)
 		if err != nil {
@@ -143,7 +143,7 @@ func (d *Dispatcher) startOn(ctx context.Context, b *store.Build, e *buildEnv, s
 			}
 			return nil, fmt.Errorf("engine %s: %w", c.Name, err)
 		}
-		who = runnerhub.Who{Build: b.ID, Name: name}
+		who, ranOn = runnerhub.Who{Build: b.ID, Name: name}, name
 		workspace = ""
 	}
 	meta := runnerhub.StageMeta{
@@ -177,7 +177,7 @@ func (d *Dispatcher) startOn(ctx context.Context, b *store.Build, e *buildEnv, s
 	if err != nil {
 		return nil, err
 	}
-	if err := d.st.SetStageRanOn(context.WithoutCancel(ctx), b.ID, s.Name, who.Name); err != nil {
+	if err := d.st.SetStageRanOn(context.WithoutCancel(ctx), b.ID, s.Name, ranOn); err != nil {
 		d.log.Warn("recording where a stage runs", "build", b.ID, "stage", s.Name, "err", err)
 	}
 	d.placed(ctx, b, s.Name)

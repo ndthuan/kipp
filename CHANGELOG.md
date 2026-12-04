@@ -20,6 +20,10 @@ Added:
   `artifacts_days` and is removed after `days`. Tag builds kipp kept
   before are put back under it; one kept by hand stays. The storage report
   of the API has it as `tags_keep`.
+- A standing runner is renamed with `kipp runner set <name> --name <new>`
+  or the Name field of its Edit form on the Runners page. kipp knows a
+  runner by an id of its own, so a renamed runner keeps its token, stays
+  connected and finishes what it runs.
 - The MCP tool `get_build` lists what each metrics guard of the build found
   (`guards`), so a model can tell why a build ended unstable, and the new
   tool `wait_build` waits up to 60 seconds for a build to end and answers as
@@ -94,6 +98,11 @@ Added:
 
 Changed:
 
+- The Runners and Secrets pages edit a row from its last column, in a
+  form that opens over the page instead of pushing the rows below down,
+  and a runner's or engine's labels are entered as tags with an x to
+  remove each and suggestions from the labels already in use. Change
+  links and buttons say Edit and Update.
 - Quiet starts no build, a queued one included: a build queued before
   quiet began stays queued (the Queue page says it is held while kipp is
   quiet, `waiting` is `quiet` in the API) and starts when quiet ends or

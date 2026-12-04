@@ -170,3 +170,34 @@ func TestTheBuiltInRunnersLimitIsKeptOnceSet(t *testing.T) {
 		t.Fatalf("kept %d %v %v", n, ok, err)
 	}
 }
+
+func TestARunnerKeepsItsIDAcrossARenameAndItsTokenStillFindsIt(t *testing.T) {
+	s := open(t)
+	must(t, s.PutRunner(ctx, Runner{Name: "build-1", Labels: []string{"linux"}, Executors: 2, Enabled: true, TokenHash: "h1"}))
+	must(t, s.PutRunner(ctx, Runner{Name: "build-2", Executors: 1, Enabled: true, TokenHash: "h2"}))
+	a, err := s.Runner(ctx, "build-1")
+	must(t, err)
+	if a.ID == 0 {
+		t.Fatal("a runner has no id")
+	}
+	must(t, s.RenameRunner(ctx, "build-1", "mac-1"))
+	byToken, err := s.RunnerByTokenHash(ctx, "h1")
+	must(t, err)
+	if byToken.ID != a.ID || byToken.Name != "mac-1" || byToken.Executors != 2 {
+		t.Fatalf("after the rename the token finds %+v, want id %d named mac-1", byToken, a.ID)
+	}
+	if _, err := s.Runner(ctx, "build-1"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("the old name still finds a runner: %v", err)
+	}
+	if err := s.RenameRunner(ctx, "mac-1", "build-2"); !errors.Is(err, ErrNameTaken) {
+		t.Fatalf("a rename onto a taken name: %v", err)
+	}
+	if err := s.RenameRunner(ctx, "nobody", "x"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a rename of no runner: %v", err)
+	}
+	must(t, s.SetRunnerSeenID(ctx, a.ID, time.Now(), "darwin", "arm64", "v1"))
+	got, _ := s.Runner(ctx, "mac-1")
+	if got.OS != "darwin" || got.LastSeenAt == nil {
+		t.Fatalf("seen by id: %+v", got)
+	}
+}

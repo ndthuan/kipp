@@ -36,6 +36,7 @@ type stage struct {
 	h       *Hub
 	id      string
 	runner  Who
+	name    string
 	meta    StageMeta
 	a       *runnerproto.Assignment
 	out     *writer
@@ -79,8 +80,9 @@ func (h *Hub) Start(ctx context.Context, runner Who, spec runner.Spec, meta Stag
 	c := h.conns[runner]
 	if c == nil || !c.free() {
 		h.mu.Unlock()
-		return nil, fmt.Errorf("%w: %s", ErrNoRunner, runner.Name)
+		return nil, fmt.Errorf("%w: %s", ErrNoRunner, runner)
 	}
+	s.name = c.id.Name
 	h.stages[s.id] = s
 	c.queued = append(c.queued, s)
 	if c.id.Build == 0 {

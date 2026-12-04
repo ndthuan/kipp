@@ -97,7 +97,7 @@ change at its next reload:
 | `kipp engine set <name> [--docker ...] [--labels ...] [--max N] [--disable \| --enable]` | Changes one. A disabled engine takes no new container; what runs finishes. |
 | `kipp engine rm <name>` / `kipp engine ls` | Removes one / lists them. |
 | `kipp runner add <name> --labels <a,b> [--executors N] [--weight N]` | Registers a standing runner and prints its token once. |
-| `kipp runner set <name> [--labels ...] [--executors N] [--weight N] [--disable \| --enable]` | Changes one; `--executors 0` is no limit; `--weight` is its [rank in placement](#placement). `--disable` drains it: it takes nothing new, and what it runs finishes. `kipp runner set built-in --executors N` sets the [built-in runner's](#each-runner-has-its-own-limit) limit. |
+| `kipp runner set <name> [--name <new>] [--labels ...] [--executors N] [--weight N] [--disable \| --enable]` | Changes one; `--name` renames it: kipp knows a runner by an id of its own, so it keeps its token, stays connected and finishes what it runs; `--executors 0` is no limit; `--weight` is its [rank in placement](#placement). `--disable` drains it: it takes nothing new, and what it runs finishes. `kipp runner set built-in --executors N` sets the [built-in runner's](#each-runner-has-its-own-limit) limit. |
 | `kipp runner token <name>` | Gives it a new token and ends the old one. |
 | `kipp runner rm <name>` / `kipp runner ls` | Removes one / lists them, each with its executors and weight. |
 
@@ -108,11 +108,13 @@ for the password ([sudo mode](accounts.md#sudo-mode)); changing,
 enabling, disabling or removing one, and the built-in runner's limit, do
 not. The page shows each engine and
 runner with its labels, whether it is online or reachable, its version
-and what it runs now. Each row's Change form sets a standing runner's
-labels, executors (0 for no limit) and weight, with the same checks as
+and what it runs now. Each row's Edit, in its last column, opens a form
+over the page that sets a standing runner's name, labels, executors (0 for no limit) and weight, with the same checks as
 `kipp runner set`, or an engine's labels and containers at once. A
 runner busy past a lowered limit finishes what it runs and takes nothing
-new until it is under. `GET /api/v1/admin/engines` and
+new until it is under. Labels are entered as tags: type one and press
+Enter or a comma, pick one the other runners and engines carry from the
+suggestions, and remove one with its x. `GET /api/v1/admin/engines` and
 `GET /api/v1/admin/runners` answer the same for an admin's token.
 
 To upgrade: drain each standing runner, upgrade the server
@@ -129,7 +131,7 @@ have a free executor, a container of the build's own first, then:
 - for runners, the highest **weight** (an integer, default 0, negative
   allowed), and among equal weights the one idle longest. Set it with
   `kipp runner add --weight N`, `kipp runner set <name> --weight N` or the
-  Runners page's Change form; the Runners page, the queue's heading and
+  Runners page's Edit form; the Runners page, the queue's heading and
   `kipp runner ls` show it. A runner that is busy, offline or disabled is
   not a candidate, so a weight never makes a stage wait: when every runner
   of a higher weight is busy, one of a lower weight takes the stage. To

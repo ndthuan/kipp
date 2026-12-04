@@ -411,3 +411,46 @@ func TestAStageThatWaitsForALockSaysWhichAndWhoHoldsIt(t *testing.T) {
 	contains(t, body, `<span class="sub">, waiting for lock production</span>`)
 	lacks(t, body, "held by")
 }
+
+func TestARunnerIsRenamedFromItsRowAndAWrongNameSaysWhy(t *testing.T) {
+	e := site(t)
+	admin := e.login(t, "admin")
+	ctx := context.Background()
+	must(t, e.st.PutRunner(ctx, store.Runner{Name: "box", Labels: []string{"linux"}, Executors: 1, Enabled: true, TokenHash: "h"}))
+	must(t, e.st.PutRunner(ctx, store.Runner{Name: "pc", Labels: []string{"linux"}, Executors: 1, Enabled: true, TokenHash: "h2"}))
+	_, page := get(t, admin, e.srv.URL+"/admin/runners")
+	contains(t, page, `id="runner-name-box" name="name" value="box"`)
+	res, page := e.form(t, admin, "/admin/runners/runners/box", url.Values{"name": {"pc"}, "labels": {"linux"}, "executors": {"1"}})
+	eq(t, "a name taken", res.StatusCode, http.StatusBadRequest)
+	contains(t, page, "a runner called pc is there already", `role="alert"`, `value="pc"`)
+	res, _ = e.form(t, admin, "/admin/runners/runners/box", url.Values{"name": {"mac-1"}, "labels": {"linux"}, "executors": {"1"}})
+	eq(t, "a rename", res.StatusCode, http.StatusSeeOther)
+	a, err := e.st.RunnerByTokenHash(ctx, "h")
+	must(t, err)
+	eq(t, "name", a.Name, "mac-1")
+	contains(t, e.audit(t), "admin runner.set mac-1 renamed from box, labels linux")
+}
+
+func TestEachRowOfTheRunnersPageIsEditedFromItsActionsWithLabelsAsTags(t *testing.T) {
+	e := site(t)
+	admin := e.login(t, "admin")
+	ctx := context.Background()
+	must(t, e.st.PutEngine(ctx, store.Engine{Name: "mac", Kind: "docker", URL: "unix:///d.sock", Labels: []string{"linux", "arm64"}, Max: 1, Enabled: true}))
+	must(t, e.st.PutRunner(ctx, store.Runner{Name: "box", Labels: []string{"linux", "gpu"}, Executors: 1, Enabled: true, TokenHash: "h"}))
+	_, page := get(t, admin, e.srv.URL+"/admin/runners")
+	contains(t, page, `tags.js`,
+		`<datalist id="known-labels"><option value="arm64"></option><option value="gpu"></option><option value="linux"></option></datalist>`,
+		`<td class="row-actions"><details class="build drop"><summary class="action action-quiet action-small">Edit</summary>
+<form class="panel stack pop" method="post" action="/admin/runners/runners/box">`,
+		`<td class="row-actions"><details class="build drop"><summary class="action action-quiet action-small">Edit</summary>
+<form class="panel stack pop" method="post" action="/admin/runners/engines/mac">`,
+		">Update box</button>", ">Update mac</button>", ">Update the limit</button>")
+	for _, id := range []string{"engine-labels", "runner-labels", "engine-labels-mac", "runner-labels-box"} {
+		_, rest, found := strings.Cut(page, `id="`+id+`" name="labels"`)
+		input, _, _ := strings.Cut(rest, ">")
+		if !found || !strings.Contains(input, `data-tags list="known-labels"`) {
+			t.Errorf("%s is no tag entry", id)
+		}
+	}
+	lacks(t, page, ">Change<", ">Change ", "Comma-separated")
+}

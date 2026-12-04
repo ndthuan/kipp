@@ -38,6 +38,25 @@ func TestAnRunnersTokenIsShownOnceAndOnlyItsHashKept(t *testing.T) {
 	contains(t, errOut, "kipp runner set changes it")
 }
 
+func TestARunnerIsRenamedWithNameAndItsTokenStillFindsIt(t *testing.T) {
+	data := newData(t)
+	token := tokenIn(t, ok(t, "", "runner", "add", "build-1", "--labels", "linux", "--data", data))
+	ok(t, "", "runner", "add", "build-2", "--labels", "linux", "--data", data)
+	ok(t, "", "runner", "set", "build-1", "--name", "mac-1", "--weight", "2", "--data", data)
+	st := openDB(t, data)
+	a, err := st.RunnerByTokenHash(context.Background(), auth.HashToken(token))
+	must(t, err)
+	eq(t, "name", a.Name, "mac-1")
+	eq(t, "weight", a.Weight, 2)
+	for _, to := range []string{"build-2", "built-in", "Bad Name"} {
+		code, _, errOut := kipp("", "runner", "set", "mac-1", "--name", to, "--data", data)
+		if code != 2 || errOut == "" {
+			t.Errorf("renamed to %q: %d %s", to, code, errOut)
+		}
+	}
+	contains(t, strings.Join(audit(t, st), "\n"), "cli runner.set mac-1: renamed from build-1, labels linux")
+}
+
 func TestANewTokenForAnRunnerEndsTheOldOne(t *testing.T) {
 	data := newData(t)
 	old := tokenIn(t, ok(t, "", "runner", "add", "a", "--labels", "linux", "--data", data))

@@ -80,7 +80,7 @@ var sudoCarries = map[string]formCarry{
 
 var refusedCarries = map[string]formCarry{
 	editEngineRoute: {form: "engine-edit", fields: []string{"labels", "max"}, row: true},
-	editRunnerRoute: {form: "runner-edit", fields: []string{"labels", "executors", "weight"}, row: true},
+	editRunnerRoute: {form: "runner-edit", fields: []string{"name", "labels", "executors", "weight"}, row: true},
 	builtInRoute:    {form: "builtin", fields: []string{"executors"}},
 }
 

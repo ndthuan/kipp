@@ -45,10 +45,12 @@ func (f *fixture) now() time.Time { return time.Unix(0, f.clock.Load()) }
 
 func (f *fixture) advance(d time.Duration) { f.clock.Add(int64(d)) }
 
+var box = Who{ID: 1}
+
 func newFixture(t *testing.T, opts ...func(*Options)) *fixture {
 	t.Helper()
 	f := &fixture{t: t, known: map[string]*Identity{
-		auth.HashToken(boxToken): {Name: "box", Labels: []string{"linux"}, Executors: 2, Enabled: true},
+		auth.HashToken(boxToken): {ID: 1, Name: "box", Labels: []string{"linux"}, Executors: 2, Enabled: true},
 	}}
 	f.clock.Store(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).UnixNano())
 	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -109,7 +111,7 @@ func eventually(t *testing.T, what string, ok func() bool) {
 
 func (f *fixture) online() {
 	f.t.Helper()
-	f.onlineWho(Who{Name: "box"})
+	f.onlineWho(box)
 }
 
 func (f *fixture) onlineWho(who Who) {
@@ -136,7 +138,7 @@ func (s *syncBuffer) String() string {
 
 func (f *fixture) start(ctx context.Context, command string, meta StageMeta) (runner.Proc, *syncBuffer) {
 	f.t.Helper()
-	return f.startWho(ctx, Who{Name: "box"}, command, meta)
+	return f.startWho(ctx, box, command, meta)
 }
 
 func (f *fixture) startWho(ctx context.Context, who Who, command string, meta StageMeta) (runner.Proc, *syncBuffer) {
@@ -155,7 +157,9 @@ func (f *fixture) startWho(ctx context.Context, who Who, command string, meta St
 func TestAnRunnerThatConnectsIsOnlineWithWhatItSaysOfItself(t *testing.T) {
 	var seen atomic.Value
 	f := newFixture(t, func(o *Options) {
-		o.Seen = func(_ context.Context, name, os, arch, version string, _ time.Time) { seen.Store(name + " " + version) }
+		o.Seen = func(_ context.Context, id int64, os, arch, version string, _ time.Time) {
+			seen.Store(fmt.Sprint(id) + " " + version)
+		}
 	})
 	f.runRunner(t.TempDir())
 	f.online()
@@ -163,7 +167,7 @@ func TestAnRunnerThatConnectsIsOnlineWithWhatItSaysOfItself(t *testing.T) {
 	if len(got) != 1 || got[0].Name != "box" || got[0].Labels[0] != "linux" || got[0].OS == "" || got[0].Arch == "" || got[0].Version != "v-test" || !got[0].Online {
 		t.Fatalf("%+v", got)
 	}
-	if seen.Load() != "box v-test" {
+	if seen.Load() != "1 v-test" {
 		t.Fatalf("seen %v", seen.Load())
 	}
 }
@@ -243,7 +247,7 @@ func TestAStageNotClaimedYetNeverStartsOnceKilled(t *testing.T) {
 	if code, _ := p.Wait(); code != -1 || out.String() != "" {
 		t.Fatalf("code %d log %q", code, out.String())
 	}
-	if !f.hub.Free(Who{Name: "box"}) {
+	if !f.hub.Free(box) {
 		t.Fatal("the killed stage still holds an executor")
 	}
 }
@@ -260,7 +264,7 @@ func TestAnRunnerThatStopsCallingGoesOfflineAndFailsItsStage(t *testing.T) {
 	if code != -1 || !errors.Is(err, ErrOffline) || errors.Is(err, ErrNeverTaken) {
 		t.Fatalf("code %d err %v", code, err)
 	}
-	if f.hub.Free(Who{Name: "box"}) || f.hub.Runners()[0].Online {
+	if f.hub.Free(box) || f.hub.Runners()[0].Online {
 		t.Fatal("still online")
 	}
 	_ = stop()
@@ -433,8 +437,8 @@ func TestADisabledRunnerIsNotFreeAndFinishesWhatItRuns(t *testing.T) {
 	f.online()
 	p, out := f.start(context.Background(), "echo started; sleep 1; echo done", StageMeta{})
 	eventually(t, "the stage started", func() bool { return strings.Contains(out.String(), "started") })
-	f.hub.SetStanding([]Identity{{Name: "box", Labels: []string{"linux"}, Executors: 2, Enabled: false}})
-	if f.hub.Free(Who{Name: "box"}) {
+	f.hub.SetStanding([]Identity{{ID: 1, Name: "box", Labels: []string{"linux"}, Executors: 2, Enabled: false}})
+	if f.hub.Free(box) {
 		t.Fatal("a disabled runner is free")
 	}
 	if code, err := p.Wait(); code != 0 || err != nil || !strings.HasSuffix(out.String(), "done\n") {
@@ -448,11 +452,11 @@ func TestAnRunnerIsBusyUpToItsExecutors(t *testing.T) {
 	f.online()
 	ctx := t.Context()
 	f.start(ctx, "sleep 30", StageMeta{})
-	if !f.hub.Free(Who{Name: "box"}) {
+	if !f.hub.Free(box) {
 		t.Fatal("one of two executors busy and not free")
 	}
 	f.start(ctx, "sleep 30", StageMeta{})
-	if f.hub.Free(Who{Name: "box"}) {
+	if f.hub.Free(box) {
 		t.Fatal("both executors busy and free")
 	}
 }
@@ -466,9 +470,8 @@ func TestARunnersLimitChangesWhileItRuns(t *testing.T) {
 	ctx := t.Context()
 	f.start(ctx, "sleep 30", StageMeta{})
 	f.start(ctx, "sleep 30", StageMeta{})
-	box := Who{Name: "box"}
 	set := func(executors int) {
-		f.hub.SetStanding([]Identity{{Name: "box", Labels: []string{"linux"}, Executors: executors, Enabled: true}})
+		f.hub.SetStanding([]Identity{{ID: 1, Name: "box", Labels: []string{"linux"}, Executors: executors, Enabled: true}})
 	}
 	set(3)
 	if !f.hub.Free(box) {
@@ -491,7 +494,7 @@ func TestARunnersLimitChangesWhileItRuns(t *testing.T) {
 
 func TestAStageCannotBeGivenToAnRunnerThatIsNotOnline(t *testing.T) {
 	f := newFixture(t)
-	if _, err := f.hub.Start(context.Background(), Who{Name: "box"}, runner.Spec{Command: "true", Output: &syncBuffer{}}, StageMeta{}); !errors.Is(err, ErrNoRunner) {
+	if _, err := f.hub.Start(context.Background(), box, runner.Spec{Command: "true", Output: &syncBuffer{}}, StageMeta{}); !errors.Is(err, ErrNoRunner) {
 		t.Fatal(err)
 	}
 }
@@ -571,7 +574,7 @@ func TestAStageTheRunnerNeverGotEndsAtItsHeartbeats(t *testing.T) {
 	if code, err := p.Wait(); code != -1 || !errors.Is(err, ErrLost) {
 		t.Fatalf("code %d err %v", code, err)
 	}
-	if !f.hub.Free(Who{Name: "box"}) {
+	if !f.hub.Free(box) {
 		t.Fatal("the lost stage still holds an executor")
 	}
 }
@@ -657,7 +660,7 @@ func TestAStageQueuedOnARunnerEndsWhenTheHubStopsAndNoneIsTakenAfter(t *testing.
 	if code, err := p.Wait(); code != -1 || !errors.Is(err, ErrStopped) {
 		t.Fatalf("code %d err %v", code, err)
 	}
-	_, err := f.hub.Start(context.Background(), Who{Name: "box"}, runner.Spec{Command: "echo ran", Output: &syncBuffer{}}, StageMeta{BuildID: 1, Job: "j", Number: 2, Stage: "s"})
+	_, err := f.hub.Start(context.Background(), box, runner.Spec{Command: "echo ran", Output: &syncBuffer{}}, StageMeta{BuildID: 1, Job: "j", Number: 2, Stage: "s"})
 	if !errors.Is(err, ErrStopped) {
 		t.Fatalf("a stopped hub took a stage: %v", err)
 	}
@@ -670,5 +673,34 @@ func TestAStageARunnerNeverTookSaysSoWhenThatRunnerGoesOffline(t *testing.T) {
 	f.advance((Missed + 1) * 100 * time.Millisecond)
 	if code, err := p.Wait(); code != -1 || !errors.Is(err, ErrNeverTaken) || !errors.Is(err, ErrOffline) {
 		t.Fatalf("code %d err %v", code, err)
+	}
+}
+
+func TestARenamedRunnerStaysConnectedAndFinishesWhatItRuns(t *testing.T) {
+	f := newFixture(t)
+	f.runRunner(t.TempDir())
+	f.online()
+	gate := filepath.Join(t.TempDir(), "go")
+	p, out := f.start(context.Background(), "echo started; while [ ! -f '"+gate+"' ]; do sleep 0.05; done; echo done", StageMeta{})
+	eventually(t, "the stage started", func() bool { return strings.Contains(out.String(), "started") })
+	f.mu.Lock()
+	f.known[auth.HashToken(boxToken)].Name = "mac-1"
+	f.mu.Unlock()
+	f.hub.SetStanding([]Identity{{ID: 1, Name: "mac-1", Labels: []string{"linux"}, Executors: 2, Enabled: true}})
+	rs := f.hub.Runners()
+	if len(rs) != 1 || rs[0].Name != "mac-1" || !rs[0].Online || len(rs[0].Stages) != 1 {
+		t.Fatalf("after the rename: %+v", rs)
+	}
+	if err := os.WriteFile(gate, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, err := p.Wait(); code != 0 || err != nil || !strings.HasSuffix(out.String(), "done\n") {
+		t.Fatal(code, err, out.String())
+	}
+	if !f.hub.Free(box) {
+		t.Fatal("the renamed runner is not free for the next stage")
+	}
+	if cs := f.hub.Candidates(); len(cs) != 1 || cs[0].Name != "mac-1" || cs[0].ID != 1 {
+		t.Fatalf("candidates %+v", cs)
 	}
 }

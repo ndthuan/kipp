@@ -72,8 +72,11 @@ func newRunners(t *testing.T, ids ...runnerhub.Identity) *runners {
 	t.Helper()
 	a := &runners{t: t, ids: map[string]*runnerhub.Identity{}}
 	a.clock.Store(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).UnixNano())
-	for _, id := range ids {
-		a.ids[auth.HashToken(tokenOf(id.Name))] = &id
+	for i := range ids {
+		if ids[i].ID == 0 {
+			ids[i].ID = int64(i + 1)
+		}
+		a.ids[auth.HashToken(tokenOf(ids[i].Name))] = &ids[i]
 	}
 	a.hub = runnerhub.New(runnerhub.Options{Version: "v-test", Log: slog.New(slog.DiscardHandler), Now: a.now, Heartbeat: time.Second, ClaimWait: 200 * time.Millisecond,
 		Standing: func(_ context.Context, hash string) (*runnerhub.Identity, error) {
@@ -100,12 +103,16 @@ func newRunners(t *testing.T, ids ...runnerhub.Identity) *runners {
 	return a
 }
 
+func (a *runners) who(name string) runnerhub.Who {
+	return runnerhub.Who{ID: a.ids[auth.HashToken(tokenOf(name))].ID}
+}
+
 func tokenOf(name string) string { return "kippa_token-of-" + name }
 
 func (a *runners) runBox(workdir string, env ...string) {
 	a.t.Helper()
 	a.run("box", workdir, env...)
-	eventually(a.t, "box is free", func() bool { return a.hub.Free(runnerhub.Who{Name: "box"}) })
+	eventually(a.t, "box is free", func() bool { return a.hub.Free(a.who("box")) })
 }
 
 func (a *runners) run(name, workdir string, env ...string) {
@@ -321,7 +328,7 @@ func TestAStageOnAnRunnerThatGoesOfflineFails(t *testing.T) {
 		defer close(ended)
 		_ = runnerd.Run(ctx, runnerd.Config{URL: ag.srv.URL, Token: tokenOf("box"), Workdir: t.TempDir(), Version: "v-test", Env: []string{"PATH=" + os.Getenv("PATH")}, Log: slog.New(slog.DiscardHandler)})
 	}()
-	eventually(t, "box is online", func() bool { return ag.hub.Free(runnerhub.Who{Name: "box"}) })
+	eventually(t, "box is online", func() bool { return ag.hub.Free(ag.who("box")) })
 	h := newHarness(t, map[string]string{"a": "name: a\nstages:\n  s: {runs_on: linux, run: 'echo started; sleep 30'}\n"}, ag.opts)
 	b := h.trigger(t, "a")
 	eventually(t, "the stage started", func() bool {

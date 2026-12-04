@@ -4,9 +4,9 @@
 <h1>Account <span class="sub">{{$.User.Name}}</span></h1>
 <div class="head-actions">
 <details class="build drop"{{if .PasswordError}} open{{end}}>
-<summary class="action action-main">Change the password</summary>
+<summary class="action action-main">Update the password</summary>
 <form class="panel stack pop" method="post" action="/account/password">
-<h2>Change the password</h2>
+<h2>Update the password</h2>
 {{with .PasswordError}}<p class="notice notice-error" role="alert">{{.}}</p>{{end}}
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
 <input type="text" name="name" value="{{$.User.Name}}" autocomplete="username" hidden>
@@ -24,7 +24,7 @@
 <input class="entry" id="again" name="again" type="password" autocomplete="new-password" required>
 </div>
 <p class="sub">Every other session of yours ends; this browser stays logged in. Your tokens keep working: revoke them below if somebody else may have one.</p>
-<div><button class="action action-main">Change the password</button></div>
+<div><button class="action action-main">Update the password</button></div>
 </form>
 </details>
 <details class="build drop"{{if $.Fill.Is "token"}} open{{end}}>

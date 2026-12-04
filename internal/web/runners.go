@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 
 	"github.com/ndthuan/kipp/internal/api"
@@ -45,6 +46,20 @@ const (
 	editRunnerRoute = "POST /admin/runners/runners/{name}"
 	builtInRoute    = "POST /admin/runners/built-in"
 )
+
+// KnownLabels are the labels of every engine and standing runner, sorted,
+// which a label being typed is offered from.
+func (d runnersData) KnownLabels() []string {
+	var all []string
+	for _, e := range d.Engines {
+		all = append(all, e.Labels...)
+	}
+	for _, a := range d.Runners {
+		all = append(all, a.Labels...)
+	}
+	slices.Sort(all)
+	return slices.Compact(all)
+}
 
 // OSArch is where a runner said it runs, as os/arch.
 func (runnersData) OSArch(a api.RunnerInfo) string {
@@ -132,7 +147,7 @@ func (s *Site) editRunner(w http.ResponseWriter, r *http.Request, u *store.User)
 		s.refusedForm(w, r, u, editRunnerRoute, err)
 		return
 	}
-	if err := s.api.Service().SetRunner(r.Context(), u, api.SessionFrom(r.Context()), r.PathValue("name"), api.RunnerEdit{Labels: labels, Executors: &executors, Weight: weight}); err != nil {
+	if err := s.api.Service().SetRunner(r.Context(), u, api.SessionFrom(r.Context()), r.PathValue("name"), api.RunnerEdit{Name: r.PostFormValue("name"), Labels: labels, Executors: &executors, Weight: weight}); err != nil {
 		s.refusedForm(w, r, u, editRunnerRoute, err)
 		return
 	}

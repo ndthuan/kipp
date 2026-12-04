@@ -661,9 +661,9 @@ func (s *server) places() {
 			id := identityOf(a)
 			return &id, nil
 		},
-		Seen: func(ctx context.Context, name, os, arch, version string, at time.Time) {
-			if err := s.st.SetRunnerSeen(ctx, name, at, os, arch, version); err != nil && !errors.Is(err, store.ErrNotFound) {
-				s.log.Warn("recording a runner's connect", "runner", name, "err", err)
+		Seen: func(ctx context.Context, id int64, os, arch, version string, at time.Time) {
+			if err := s.st.SetRunnerSeenID(ctx, id, at, os, arch, version); err != nil && !errors.Is(err, store.ErrNotFound) {
+				s.log.Warn("recording a runner's connect", "runner", id, "err", err)
 			}
 		},
 	})
@@ -673,7 +673,7 @@ func (s *server) places() {
 }
 
 func identityOf(a *store.Runner) runnerhub.Identity {
-	return runnerhub.Identity{Name: a.Name, Labels: a.Labels, Executors: a.Executors, Weight: a.Weight, Enabled: a.Enabled}
+	return runnerhub.Identity{ID: a.ID, Name: a.Name, Labels: a.Labels, Executors: a.Executors, Weight: a.Weight, Enabled: a.Enabled}
 }
 
 func (s *server) loadPlaces(ctx context.Context) {

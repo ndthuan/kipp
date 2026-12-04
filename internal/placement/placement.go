@@ -19,6 +19,7 @@ const (
 
 // Candidate is one place as it is now.
 type Candidate struct {
+	ID        int64
 	Name      string
 	Kind      string
 	Labels    []string

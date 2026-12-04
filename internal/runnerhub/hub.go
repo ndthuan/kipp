@@ -41,8 +41,10 @@ var (
 	ErrNeverTaken = fmt.Errorf("%w before it took the stage", ErrOffline)
 )
 
-// Identity is who a token says a runner is.
+// Identity is who a token says a runner is. ID is a standing runner's for
+// good; its Name may change.
 type Identity struct {
+	ID        int64
 	Name      string
 	Labels    []string
 	Executors int
@@ -51,15 +53,31 @@ type Identity struct {
 	Build     int64
 }
 
-// Who is a runner the hub knows: a standing runner by its name, and one
-// kipp started in a container by its build and its name there, for two
-// builds' containers on one engine have the same name.
+// Who is a runner the hub knows: a standing runner by its ID, which a
+// rename leaves as it is, and one kipp started in a container by its build
+// and its name there, for two builds' containers on one engine have the
+// same name.
 type Who struct {
+	ID    int64
 	Build int64
 	Name  string
 }
 
-func (id Identity) who() Who { return Who{Build: id.Build, Name: id.Name} }
+// String names who in an error: a standing runner by its ID, a
+// container's runner by its build and name.
+func (w Who) String() string {
+	if w.Build == 0 {
+		return fmt.Sprintf("runner %d", w.ID)
+	}
+	return fmt.Sprintf("%s of build %d", w.Name, w.Build)
+}
+
+func (id Identity) who() Who {
+	if id.Build == 0 {
+		return Who{ID: id.ID}
+	}
+	return Who{Build: id.Build, Name: id.Name}
+}
 
 // Options configure a Hub. Zero values take the defaults noted.
 type Options struct {
@@ -69,7 +87,7 @@ type Options struct {
 	Heartbeat time.Duration
 	ClaimWait time.Duration
 	Standing  func(ctx context.Context, hash string) (*Identity, error)
-	Seen      func(ctx context.Context, name, os, arch, version string, at time.Time)
+	Seen      func(ctx context.Context, id int64, os, arch, version string, at time.Time)
 }
 
 // Hub is the runners the server knows of.
@@ -240,9 +258,9 @@ func (h *Hub) Revoke(who Who, why error) {
 // labels, executors and whether each is enabled change at once, and one
 // no longer there is dropped with what it ran.
 func (h *Hub) SetStanding(ids []Identity) {
-	byName := make(map[string]Identity, len(ids))
+	byID := make(map[int64]Identity, len(ids))
 	for _, id := range ids {
-		byName[id.Name] = id
+		byID[id.ID] = id
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -250,7 +268,7 @@ func (h *Hub) SetStanding(ids []Identity) {
 		if who.Build != 0 {
 			continue
 		}
-		id, ok := byName[who.Name]
+		id, ok := byID[who.ID]
 		if !ok {
 			h.offline(c, ErrRemoved)
 			delete(h.conns, who)
@@ -259,9 +277,9 @@ func (h *Hub) SetStanding(ids []Identity) {
 		c.id = id
 		c.poke()
 	}
-	for name, id := range byName {
-		if h.conns[Who{Name: name}] == nil {
-			h.conns[Who{Name: name}] = h.newConn(id)
+	for _, id := range byID {
+		if h.conns[id.who()] == nil {
+			h.conns[id.who()] = h.newConn(id)
 		}
 	}
 }
@@ -281,7 +299,7 @@ func (h *Hub) Candidates() []placement.Candidate {
 			continue
 		}
 		out = append(out, placement.Candidate{
-			Name: who.Name, Kind: placement.KindRunner, Labels: slices.Clone(c.id.Labels),
+			ID: c.id.ID, Name: c.id.Name, Kind: placement.KindRunner, Labels: slices.Clone(c.id.Labels),
 			Free: c.free(), Reachable: c.online, Disabled: !c.id.Enabled, Idle: c.idle, Weight: c.id.Weight,
 		})
 	}
@@ -355,10 +373,10 @@ func (h *Hub) Runners() []Status {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	out := make([]Status, 0, len(h.conns))
-	for _, who := range slices.SortedFunc(maps.Keys(h.conns), byNameAndBuild) {
-		c := h.conns[who]
+	conns := slices.SortedFunc(maps.Values(h.conns), byNameAndBuild)
+	for _, c := range conns {
 		st := Status{
-			Name: who.Name, Labels: slices.Clone(c.id.Labels), Executors: c.id.Executors, Weight: c.id.Weight, Busy: c.busy(),
+			Name: c.id.Name, Labels: slices.Clone(c.id.Labels), Executors: c.id.Executors, Weight: c.id.Weight, Busy: c.busy(),
 			Enabled: c.id.Enabled, Online: c.online, Since: c.since, Seen: c.seen,
 			OS: c.os, Arch: c.arch, Version: c.version, Build: c.id.Build,
 		}
@@ -373,8 +391,8 @@ func (h *Hub) Runners() []Status {
 	return out
 }
 
-func byNameAndBuild(a, b Who) int {
-	return cmp.Or(strings.Compare(a.Name, b.Name), cmp.Compare(a.Build, b.Build))
+func byNameAndBuild(a, b *conn) int {
+	return cmp.Or(strings.Compare(a.id.Name, b.id.Name), cmp.Compare(a.id.Build, b.id.Build))
 }
 
 // Free reports whether the runner is online, enabled and has an executor

@@ -115,13 +115,13 @@ func TestTheAccountPageOpensItsFormsFromTwoButtonsAndTheRefusedOneOpen(t *testin
 	e := site(t)
 	alice := e.login(t, "alice")
 	_, page := get(t, alice, e.srv.URL+"/account")
-	wantPop(t, page, "Change the password", true, false)
+	wantPop(t, page, "Update the password", true, false)
 	body := wantPop(t, page, "Make a token", false, false)
 	contains(t, body, `action="/account/tokens"`, "<h3>Make a token</h3>")
 
 	res, page := e.form(t, alice, "/account/password", url.Values{"current": {"wrong"}, "new": {strongPassword}, "again": {strongPassword}})
 	eq(t, "refused", res.StatusCode, http.StatusUnauthorized)
-	body = wantPop(t, page, "Change the password", true, true)
+	body = wantPop(t, page, "Update the password", true, true)
 	contains(t, body, "The current password is wrong.")
 	wantPop(t, page, "Make a token", false, false)
 }
@@ -139,15 +139,16 @@ func TestAUsersPageMakesATokenFromAButtonAndKeepsItsOneButtonForms(t *testing.T)
 // A table scrolls inside its box, so what is placed absolutely inside it (the
 // hidden name of the last column) must be placed against that box: against the
 // page it sits past the box's right edge and widens the page on a phone. A
-// form kept behind a row's button opens over the page, inside the screen,
-// because inside the box it would sit past the right edge of what shows.
+// form kept behind a row's button opens over the page, in the middle of the
+// screen at every width, so it neither sits past the box's edge nor pushes the
+// rows below it down.
 func TestATableBoxHoldsItsChildrenAndARowsFormOpensWithinTheScreen(t *testing.T) {
 	css, err := os.ReadFile("static/kipp.css")
 	must(t, err)
 	contains(t, string(css), ".scroll { position: relative; overflow-x: auto; }")
-	_, narrow, ok := strings.Cut(string(css), "@media (max-width: 47.99rem) {\n    td .pop {")
+	_, rule, ok := strings.Cut(string(css), "\n  td .pop {")
 	if !ok {
-		t.Fatal("kipp.css has no rule that opens a row's form within the screen on a phone")
+		t.Fatal("kipp.css has no rule that opens a row's form over the page")
 	}
-	contains(t, strings.SplitN(narrow, "}", 2)[0], "position: fixed;", "left:", "right:", "width: auto;")
+	contains(t, strings.SplitN(rule, "}", 2)[0], "position: fixed;", "left: 50%;", "translate: -50% 0;", "max-height:")
 }
