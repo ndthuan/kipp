@@ -5,8 +5,12 @@ if v=$(git describe --tags --match 'v[0-9]*' --dirty 2>/dev/null); then
 	echo "$v"
 	exit 0
 fi
-when=$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y%m%d%H%M%S)
+if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
+	echo "version.sh: a shallow clone has no commit count; fetch the full history (git fetch --unshallow)" >&2
+	exit 1
+fi
+count=$(git rev-list --count HEAD)
 hash=$(git rev-parse --short=12 HEAD)
 dirty=
 git diff --quiet HEAD -- 2>/dev/null || dirty=-dirty
-echo "latest-$when-$hash$dirty"
+echo "latest-r$count-$hash$dirty"

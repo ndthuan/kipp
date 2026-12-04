@@ -225,8 +225,9 @@ and new files are uploaded before old ones are removed), and the image
 `ghcr.io/ndthuan/kipp:latest`. Nothing else is tagged.
 
 A build is named by `scripts/version.sh`: `git describe` of the newest
-`vX.Y.Z` tag when there is one, else `latest-<commit time, UTC>-<12 hex
-of the commit>`, with `-dirty` for changes not committed. Such a name is
+`vX.Y.Z` tag when there is one, else `latest-r<N>-<12 hex of the
+commit>`, N being `git rev-list --count HEAD` (so a larger N is a newer
+build, and a shallow clone, which cannot count, is refused), with `-dirty` for changes not committed. Such a name is
 never a release, so the update check and `kipp upgrade` offer nothing to
 a `latest` build, and a build that is not a release ignores
 `<data>/bin/`. `latest` is for trying kipp; the README says so.

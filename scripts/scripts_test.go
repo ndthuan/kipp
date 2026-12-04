@@ -16,12 +16,12 @@ func checkVersion(args ...string) error {
 }
 
 func TestABuildVersionIsAReleaseTagOrWhatGitDescribeSaysAndNothingElse(t *testing.T) {
-	for _, v := range []string{"v0.1.0", "0.1.0", "v1.2.3-rc.1", "v0.1.0-3-gabc1234", "v0.1.0-3-gabc1234-dirty", "abc1234", "abc1234-dirty", "latest-20260102030405-0123456789ab", "latest-20260102030405-0123456789ab-dirty"} {
+	for _, v := range []string{"v0.1.0", "0.1.0", "v1.2.3-rc.1", "v0.1.0-3-gabc1234", "v0.1.0-3-gabc1234-dirty", "abc1234", "abc1234-dirty", "latest-r1-0123456789ab", "latest-r1234-0123456789ab", "latest-r1234-0123456789ab-dirty"} {
 		if err := checkVersion(v); err != nil {
 			t.Errorf("%q refused: %v", v, err)
 		}
 	}
-	for _, v := range []string{"", "v1", "v1.2", "v1.2.3;touch x", "$(id)", "v1.2.3 ", "v1.2.3\nx", "abc12", "ABC1234", "-v1.2.3", "v1.2.3-", "a/b", "latest", "latest-1-abc", "latest-20260102030405-0123456789ab;x"} {
+	for _, v := range []string{"", "v1", "v1.2", "v1.2.3;touch x", "$(id)", "v1.2.3 ", "v1.2.3\nx", "abc12", "ABC1234", "-v1.2.3", "v1.2.3-", "a/b", "latest", "latest-1-abc", "latest-r-0123456789ab", "latest-r0-0123456789ab", "latest-r01-0123456789ab", "latest-20260102030405-0123456789ab", "latest-20260102030405-0123456789ab-dirty", "latest-r12-0123456789ab;x"} {
 		if checkVersion(v) == nil {
 			t.Errorf("%q taken", v)
 		}
@@ -34,7 +34,7 @@ func TestAReleaseTagIsVMajorMinorPatchWithAnOptionalPreRelease(t *testing.T) {
 			t.Errorf("%q refused: %v", v, err)
 		}
 	}
-	for _, v := range []string{"0.1.0", "v0.1.0-3-gabc1234", "abc1234", "latest-20260102030405-0123456789ab", "v1.2.3-rc-1", "v1.2.3;x", "v1.2", "v01.2.3", "v1.02.3", "v1.2.03"} {
+	for _, v := range []string{"0.1.0", "v0.1.0-3-gabc1234", "abc1234", "latest-r12-0123456789ab", "latest-20260102030405-0123456789ab", "v1.2.3-rc-1", "v1.2.3;x", "v1.2", "v01.2.3", "v1.02.3", "v1.2.03"} {
 		if checkVersion("--release", v) == nil {
 			t.Errorf("%q taken", v)
 		}
@@ -436,21 +436,43 @@ func buildVersion(t *testing.T, dir string) string {
 	return strings.TrimSpace(string(out))
 }
 
-func TestABuildOfNoReleaseTagIsLatestWithItsCommitTimeInUTCAndHash(t *testing.T) {
+func TestABuildOfNoReleaseTagIsLatestWithItsCommitCountAndHash(t *testing.T) {
 	dir, git := gitRepo(t)
 	git("tag", "latest")
-	want := "latest-20260102030405-" + git("rev-parse", "--short=12", "HEAD")
+	git("commit", "-q", "--allow-empty", "-m", "d")
+	git("commit", "-q", "--allow-empty", "-m", "e")
+	want := "latest-r3-" + git("rev-parse", "--short=12", "HEAD")
 	if got := buildVersion(t, dir); got != want {
 		t.Fatalf("version %q, want %q", got, want)
 	}
 	if err := checkVersion(want); err != nil {
 		t.Fatalf("check-version.sh refused %q", want)
 	}
+	if checkVersion("--release", want) == nil {
+		t.Fatalf("check-version.sh --release took %q", want)
+	}
 	if err := os.WriteFile(filepath.Join(dir, "f"), []byte("b\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if got := buildVersion(t, dir); got != want+"-dirty" {
 		t.Fatalf("a dirty tree's version %q, want %q", got, want+"-dirty")
+	}
+}
+
+func TestAShallowCloneHasNoCountAndVersionShRefusesIt(t *testing.T) {
+	dir, git := gitRepo(t)
+	git("commit", "-q", "--allow-empty", "-m", "d")
+	clone := filepath.Join(t.TempDir(), "clone")
+	git("clone", "-q", "--depth", "1", "file://"+dir, clone)
+	script, err := filepath.Abs("version.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("sh", script)
+	cmd.Dir = clone
+	out, err := cmd.CombinedOutput()
+	if err == nil || !strings.Contains(string(out), "shallow") {
+		t.Fatalf("version.sh in a shallow clone: %v\n%s", err, out)
 	}
 }
 
@@ -524,5 +546,23 @@ func TestOnlyABuildOfMainIsTaggedLatestInTheRegistry(t *testing.T) {
 	}
 	if !strings.Contains(string(data), "flavor: latest=false") {
 		t.Error("a release moves the image tag latest, which is the build of main")
+	}
+}
+
+func TestEveryCheckoutThatNamesABuildInCIHasTheFullHistory(t *testing.T) {
+	data, err := os.ReadFile("../.github/workflows/ci.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, job := range []string{"quality", "dist", "smoke-binary", "smoke-image", "latest"} {
+		_, rest, ok := strings.Cut(string(data), "\n  "+job+":\n")
+		if !ok {
+			t.Fatalf("no job %s", job)
+		}
+		_, step, _ := strings.Cut(rest, "actions/checkout@")
+		step, _, _ = strings.Cut(step, "- uses:")
+		if !strings.Contains(step, "fetch-depth: 0") {
+			t.Errorf("job %s: its checkout is shallow", job)
+		}
 	}
 }

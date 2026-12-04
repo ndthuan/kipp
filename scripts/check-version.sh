@@ -19,7 +19,7 @@ esac
 if $release; then
 	pattern='v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.]+)?'
 else
-	pattern='v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+(-[0-9A-Za-z.]+)*)?|[0-9a-f]{7,40}(-dirty)?|latest-[0-9]{14}-[0-9a-f]{12}(-dirty)?'
+	pattern='v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+(-[0-9A-Za-z.]+)*)?|[0-9a-f]{7,40}(-dirty)?|latest-r[1-9][0-9]*-[0-9a-f]{12}(-dirty)?'
 fi
 if ! printf '%s\n' "$version" | grep -Eqx "$pattern"; then
 	echo "check-version.sh: refused version '$version'" >&2

@@ -327,6 +327,19 @@ func TestReleaseTagsAreComparedByNumber(t *testing.T) {
 	}
 }
 
+func TestALatestBuildIsNoReleaseAndNothingIsOfferedToIt(t *testing.T) {
+	const build = "latest-r1234-0123456789ab"
+	if Release(build) || Release(build+"-dirty") || Newer("v9.9.9", build) {
+		t.Fatal("a latest build was taken for a release")
+	}
+	f := newFake(t, "v9.9.9", SigFile)
+	c := f.checker(build, "")
+	_ = c.Check(context.Background())
+	if st := c.Status(); st.Latest != "" || st.Upgradable {
+		t.Fatalf("%+v", st)
+	}
+}
+
 func TestTheInstallTypeComesFromTheMarkerThenThePathThenTheVersion(t *testing.T) {
 	for _, c := range []struct {
 		ver, marker, exe, want string

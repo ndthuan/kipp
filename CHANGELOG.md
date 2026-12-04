@@ -88,6 +88,10 @@ Added:
 
 Changed:
 
+- A build that is not a release is named `latest-r<N>-<commit>`, N being
+  the number of commits in its history, so builds sort by age at a glance;
+  it was `latest-<commit time>-<commit>`. Building from a shallow clone,
+  which cannot count, is refused.
 - A build and a stage start when a stage is placed, not when the build
   leaves the queue: a stage's `started_at` is written when it is placed on
   a runner or given an executor, and a build's at its first stage placed.

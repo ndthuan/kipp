@@ -9,10 +9,10 @@ kipp has no release yet. Every commit on `main` that passes CI is
 published as `latest`: the archives on the release
 [`latest`](https://github.com/ndthuan/kipp/releases/tag/latest), whose tag
 moves with each one, and the image `ghcr.io/ndthuan/kipp:latest`. A
-`latest` build is named `latest-<commit time>-<commit>`; it is not a
-release, so the update check and `kipp upgrade` offer nothing to it. What
-this page says of releases, Homebrew and upgrades holds from the first
-release on.
+`latest` build is named `latest-r<N>-<commit>`, where N counts the commits
+in its history, so a larger N is a newer build; it is not a release, so
+the update check and `kipp upgrade` offer nothing to it. What this page
+says of releases, Homebrew and upgrades holds from the first release on.
 
 `latest` is not recommended for production: it changes with every push to
 `main`, without notice, and a newer build may migrate the database to a
