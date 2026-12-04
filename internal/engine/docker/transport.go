@@ -31,12 +31,15 @@ const APIVersion = "v1.47"
 // the URL's socket says otherwise.
 const DefaultSocket = "/var/run/docker.sock"
 
-// Options are how an engine is reached beyond its URL.
+// Options are how an engine is reached beyond its URL. Read gives the
+// content of TLSCA, TLSCert, TLSKey and SSHKey by what they say; nil reads
+// them as files.
 type Options struct {
 	TLSCA, TLSCert, TLSKey string
 	SSHKey                 string
 	KnownHosts             string
 	Timeout                time.Duration
+	Read                   func(name string) ([]byte, error)
 }
 
 type transport struct {
@@ -96,7 +99,7 @@ func unixTransport(socket string, o Options) *transport {
 }
 
 func tcpTransport(u *url.URL, o Options) (*transport, error) {
-	ca, err := os.ReadFile(o.TLSCA)
+	ca, err := o.read(o.TLSCA)
 	if err != nil {
 		return nil, err
 	}
@@ -104,9 +107,17 @@ func tcpTransport(u *url.URL, o Options) (*transport, error) {
 	if !pool.AppendCertsFromPEM(ca) {
 		return nil, fmt.Errorf("%s holds no PEM certificate", o.TLSCA)
 	}
-	cert, err := tls.LoadX509KeyPair(o.TLSCert, o.TLSKey)
+	certPEM, err := o.read(o.TLSCert)
 	if err != nil {
 		return nil, err
+	}
+	keyPEM, err := o.read(o.TLSKey)
+	if err != nil {
+		return nil, err
+	}
+	cert, err := tls.X509KeyPair(certPEM, keyPEM)
+	if err != nil {
+		return nil, fmt.Errorf("%s and %s: %w", o.TLSCert, o.TLSKey, err)
 	}
 	rt := &http.Transport{
 		TLSClientConfig: &tls.Config{RootCAs: pool, Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12},
@@ -140,7 +151,7 @@ func sshTransport(ctx context.Context, u *url.URL, o Options) (*transport, error
 
 func sshConfig(u *url.URL, o Options) (*ssh.ClientConfig, error) {
 	user := u.User.Username()
-	signers, err := sshSigners(o.SSHKey)
+	signers, err := sshSigners(o)
 	if err != nil {
 		return nil, err
 	}
@@ -174,7 +185,8 @@ func knownOnly(check ssh.HostKeyCallback, file string) ssh.HostKeyCallback {
 	}
 }
 
-func sshSigners(key string) ([]ssh.Signer, error) {
+func sshSigners(o Options) ([]ssh.Signer, error) {
+	key := o.SSHKey
 	paths := []string{key}
 	if key == "" {
 		home, err := os.UserHomeDir()
@@ -188,7 +200,7 @@ func sshSigners(key string) ([]ssh.Signer, error) {
 	}
 	var signers []ssh.Signer
 	for _, p := range paths {
-		data, err := os.ReadFile(p)
+		data, err := o.read(p)
 		if errors.Is(err, os.ErrNotExist) && key == "" {
 			continue
 		}

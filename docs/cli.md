@@ -83,7 +83,7 @@ directory.
 | `--tls-listen <addr>` | none | A second listener that serves the same pages and API over HTTPS, for a browser that keeps a `Secure` cookie only over HTTPS (Safari on the server's own machine), or a demo without a proxy. `--listen` stays plain HTTP for the command line, stages and runners ([The web UI and logins](accounts.md#the-web-ui-and-logins)). |
 | `--tls-cert <file>` | none | The certificate (PEM, the chain after the leaf) `--tls-listen` answers with, with `--tls-key`. Without either, `--tls-listen` makes a self-signed certificate for `localhost`, `127.0.0.1`, `::1`, its own host and `--base-url`'s, kept in `<data>/tls/cert.pem` and made anew a month before it ends or when a name is missing. |
 | `--tls-key <file>` | none | The private key (PEM) of `--tls-cert`. |
-| `--ssh-key <file>` | the user's own under `~/.ssh` | The private key for `ssh://` engines that name none. |
+| `--ssh-key <file>` | the user's own under `~/.ssh` | The private key for `ssh://` engines that name none, or `secret:<NAME>` for a file secret. |
 | `--artifacts-max <size>` | `50GB` | The most every build's artifacts come to; past it the oldest builds' are removed. |
 | `--cache-max <size>` | `20GB` | The most every cache entry comes to; past it the least recently restored are removed. |
 | `--mcp` | off | Serve an MCP endpoint at `/mcp` for Claude and other MCP clients, authenticated by API tokens and limited to their users' grants ([The MCP endpoint](mcp.md)). |
@@ -402,14 +402,17 @@ See [Secrets](accounts.md#secrets).
 ## kipp engine
 
 ```
-kipp engine add <name> --docker <url> --labels <a,b> [--max N] [--ssh-key <file>] [--tls-ca <file> --tls-cert <file> --tls-key <file>] --data <dir>
-kipp engine set <name> [--docker <url>] [--labels <a,b>] [--max N] [--ssh-key <file>] [--tls-...] [--disable | --enable] --data <dir>
+kipp engine add <name> --docker <url> --labels <a,b> [--max N] [--ssh-key <file>|secret:<NAME>] [--tls-ca <file> --tls-cert <file> --tls-key <file>] --data <dir>
+kipp engine set <name> [--docker <url>] [--labels <a,b>] [--max N] [--ssh-key <file>|secret:<NAME>] [--tls-...] [--disable | --enable] --data <dir>
 kipp engine rm <name> --data <dir>
 kipp engine ls --data <dir>
 ```
 
 `--max` is how many containers it runs at once (default 1). `--disable`
-takes no new container; what runs finishes. See
+takes no new container; what runs finishes. `--ssh-key` and each
+`--tls-` file may be `secret:<NAME>`, a file secret read in memory and
+given to no stage, checked when it is set
+([Keys and certificates from secrets](runners.md#keys-and-certificates-from-secrets)). See
 [Engines](runners.md#engines).
 
 ## kipp runner

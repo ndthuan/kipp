@@ -186,7 +186,7 @@ func parseServeFlags(args []string, stderr io.Writer) (*serveFlags, error) {
 	fs.StringVar(&f.tlsListen, "tls-listen", "", "`address` of a second listener that serves the same pages and API over HTTPS, with --tls-cert and --tls-key or else a self-signed certificate kept in <data>/tls")
 	fs.StringVar(&f.tlsCert, "tls-cert", "", "certificate `file` (PEM, the chain after the leaf) --tls-listen answers with")
 	fs.StringVar(&f.tlsKey, "tls-key", "", "private key `file` (PEM) of --tls-cert")
-	fs.StringVar(&f.sshKey, "ssh-key", "", "private key `file` for ssh:// engines that name none (default the user's own under ~/.ssh)")
+	fs.StringVar(&f.sshKey, "ssh-key", "", "private key `file` or secret:<NAME> for ssh:// engines that name none (default the user's own under ~/.ssh)")
 	fs.StringVar(&f.githubAPI, "github-api", "https://api.github.com", "`URL` of GitHub's API, where a multibranch job's repo is scanned and its commit statuses are posted (GitHub Enterprise has its own)")
 	fs.DurationVar(&f.sessionTTL, "session-ttl", 30*24*time.Hour, "how long a browser login lasts")
 	fs.StringVar(&f.clientIP.Header, "client-ip-header", "", "`header` a proxy in front puts the client's address in, like X-Forwarded-For; failed logins are then counted by client too (default none)")
@@ -669,6 +669,7 @@ func (s *server) places() {
 	})
 	s.pool = enginepool.New(enginepool.Options{
 		Hub: s.hub, RunnerURL: s.f.runnerURL, ServerID: containerOwner(s.deviceKey), Binary: runnerbin.For, SSHKey: s.f.sshKey, Log: s.log,
+		Secret: enginepool.StoreOpener(s.st, func(name string, sealed []byte) ([]byte, error) { return openSecret(s.key, name, sealed) }),
 	})
 }
 
@@ -713,6 +714,9 @@ func baseURLFor(addr net.Addr) string {
 }
 
 func (s *server) secrets(ctx context.Context, names []string) (map[string]dispatch.Secret, error) {
+	if err := s.refuseEngineSecrets(ctx, names); err != nil {
+		return nil, err
+	}
 	out := make(map[string]dispatch.Secret, len(names))
 	for _, name := range names {
 		sec, err := s.openSecretRecord(ctx, name)
@@ -722,6 +726,21 @@ func (s *server) secrets(ctx context.Context, names []string) (map[string]dispat
 		out[name] = sec
 	}
 	return out, nil
+}
+
+func (s *server) refuseEngineSecrets(ctx context.Context, names []string) error {
+	es, err := s.st.Engines(ctx)
+	if err != nil {
+		return err
+	}
+	for _, e := range es {
+		for _, u := range enginepool.SecretUses(e) {
+			if slices.Contains(names, u.Name) {
+				return fmt.Errorf("secret %s is what engine %s reads its %s from; no stage is given it", u.Name, e.Name, u.Material)
+			}
+		}
+	}
+	return nil
 }
 
 var openSecret = secretbox.Open
@@ -879,6 +898,7 @@ func (s *server) deps(au *auth.Service) api.Deps {
 		Auth: au, Dispatch: s.d, Store: s.st, Reload: s.reload, ReloadError: s.reloadError,
 		Version: version.Version, Logger: s.log, ClientIP: s.f.clientIP,
 		Seal:       func(name string, value []byte) ([]byte, error) { return secretbox.Seal(s.key, name, value) },
+		Open:       func(name string, sealed []byte) ([]byte, error) { return openSecret(s.key, name, sealed) },
 		ServerInfo: s.info, Listen: s.listenAddr,
 		Engines: s.pool.Status, Runners: s.hub.Runners, PlacesChanged: s.loadPlaces,
 		Cache: s.cache, Scanner: s.scanner, Upgrade: s.upgrades, FlakyFlips: s.f.flakyFlips, FlakyQuiet: s.f.flakyQuiet,

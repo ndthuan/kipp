@@ -187,6 +187,10 @@ The kinds:
 | `file` | Any bytes, 1 byte to 1 MiB. | `NAME`, the path of a copy only its user reads. |
 | `userpass` | A user (one line, no colon, at most 256 bytes) and a password (as `text`). | `NAME_USR`, `NAME_PSW`, and `NAME` as `user:password`. |
 
+A file secret may also be an engine's ssh key or TLS file, named
+`secret:<NAME>` ([Keys and certificates from secrets](runners.md#keys-and-certificates-from-secrets)):
+kipp reads it itself, and no stage is given it.
+
 ### Scopes
 
 A secret has scopes, which say which jobs may list it, as Jenkins'

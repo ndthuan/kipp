@@ -43,13 +43,16 @@ const (
 // an engine's containers are given up.
 const Unreachable = 3
 
-// Options configure a Pool. Zero values take the defaults noted.
+// Options configure a Pool. Zero values take the defaults noted. Secret
+// opens the file secrets an engine names as secret:<NAME> for its ssh key
+// or TLS files; they are read in memory when the engine is dialled.
 type Options struct {
 	Hub                 *runnerhub.Hub
 	RunnerURL, ServerID string
 	Binary              func(goos, goarch string) ([]byte, error)
 	Dial                func(ctx context.Context, e *store.Engine) (*docker.Client, error)
 	SSHKey              string
+	Secret              Opener
 	Log                 *slog.Logger
 	Now                 func() time.Time
 	Probe, ConnectWait  time.Duration
@@ -108,12 +111,14 @@ func New(o Options) *Pool {
 	if o.ConnectWait <= 0 {
 		o.ConnectWait = 2 * time.Minute
 	}
-	if o.Dial == nil {
-		o.Dial = func(ctx context.Context, e *store.Engine) (*docker.Client, error) {
-			return docker.Dial(ctx, e.URL, docker.Options{TLSCA: e.TLSCA, TLSCert: e.TLSCert, TLSKey: e.TLSKey, SSHKey: cmpOr(e.SSHKey, o.SSHKey)})
+	p := &Pool{o: o, wake: make(chan struct{}, 1), engines: map[string]*engine{}, pending: map[int64]int{}}
+	if p.o.Dial == nil {
+		p.o.Dial = func(ctx context.Context, e *store.Engine) (*docker.Client, error) {
+			return docker.Dial(ctx, e.URL, docker.Options{TLSCA: e.TLSCA, TLSCert: e.TLSCert, TLSKey: e.TLSKey,
+				SSHKey: cmpOr(e.SSHKey, o.SSHKey), Read: p.reader(ctx)})
 		}
 	}
-	return &Pool{o: o, wake: make(chan struct{}, 1), engines: map[string]*engine{}, pending: map[int64]int{}}
+	return p
 }
 
 func cmpOr(a, b string) string {

@@ -58,6 +58,36 @@ published and no privilege is given.
 An engine's URL is checked when it is added, not dialled: an engine that
 is asleep is one a stage waits for, not a mistake.
 
+### Keys and certificates from secrets
+
+`--ssh-key`, `--tls-ca`, `--tls-cert` and `--tls-key` each take a file on
+the server, or `secret:<NAME>`: a file secret of kipp's
+([Secrets](accounts.md#secrets)), so no key need lie on the server's disk.
+
+```sh
+kipp secret set BUILDER_SSH --file ~/.ssh/kipp_builder --data <dir>
+kipp engine add builder --docker 'ssh://ci@192.0.2.10' --labels linux,arm64 \
+    --ssh-key secret:BUILDER_SSH --data <dir>
+```
+
+- When the engine is added or the field changed, the secret must be set,
+  a file secret, and what the field stands for: an ssh private key with
+  no passphrase, a PEM certificate, or a PEM private key; a client
+  certificate and key that are both secrets must be a pair. Otherwise it
+  is refused, and says why.
+- When kipp dials the engine it unseals the secret in memory; it is never
+  written to disk. A secret set again takes effect at the next dial
+  (after the engine is unreachable, at the next reload that changes the
+  engine, or at a restart).
+- No stage is given a secret an engine reads: a build whose job names
+  one in `secrets:` ends before it starts and says so, whatever the
+  secret's scope.
+- The server's own `--ssh-key` may be `secret:<NAME>` too.
+
+The Runners page's Add an engine form offers the file secrets for each of
+these fields; an engine already there changes its key with
+`kipp engine set <name> --ssh-key secret:<NAME>`.
+
 ## Standing runners
 
 A standing runner runs on any Linux or macOS machine with a POSIX shell.
@@ -213,7 +243,7 @@ stages:
 | `--runner-env <names>` | The server's variables, by exact name, that a stage on a runner is also given. |
 | `--runner-url <url>` | The URL a container's runner dials (default `--base-url`), and where a stage on a runner reaches the cache. |
 | `--runner-listen <addr>` | A second listener that serves `/api/v1/runner/` and `/api/v1/cache/` and nothing else; `/api/v1/runner/` is then not on `--listen`. |
-| `--ssh-key <file>` | The key for `ssh://` engines that name none. |
+| `--ssh-key <file>` | The key for `ssh://` engines that name none, or `secret:<NAME>` for a file secret. |
 
 ### Each runner has its own limit
 

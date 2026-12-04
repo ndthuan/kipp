@@ -6,11 +6,13 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"path/filepath"
 	"strings"
 
 	"github.com/ndthuan/kipp/internal/api"
 	"github.com/ndthuan/kipp/internal/config"
 	"github.com/ndthuan/kipp/internal/enginepool"
+	"github.com/ndthuan/kipp/internal/secretbox"
 	"github.com/ndthuan/kipp/internal/store"
 )
 
@@ -21,10 +23,11 @@ const engineUsage = `engine add <name> --docker <url> --labels <a,b> [--max N] [
 
 An engine is a Docker engine a stage with runs_on and image runs in: unix:///path/to/docker.sock,
 tcp://host:port with TLS, or ssh://user@host[:port][?socket=/path] to the engine's socket on that
-host, whose key must be in the server user's known_hosts. A running server takes a change at its
-next reload.`
+host, whose key must be in the server user's known_hosts. Each <file> may be secret:<NAME>, a file
+secret read in memory and given to no stage. A running server takes a change at its next reload.`
 
 type engineFlags struct {
+	data                                        string
 	url, labels, sshKey, tlsCA, tlsCert, tlsKey string
 	max                                         int
 	disable, enable                             bool
@@ -38,10 +41,10 @@ func cmdEngine(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 	fs.StringVar(&ef.url, "docker", "", "the engine's `URL`")
 	fs.StringVar(&ef.labels, "labels", "", "`labels`, comma-separated, a stage's runs_on chooses the engine by")
 	fs.IntVar(&ef.max, "max", 1, "how many containers it runs at once")
-	fs.StringVar(&ef.sshKey, "ssh-key", "", "the private key `file` for an ssh:// engine (default the server's --ssh-key, else ~/.ssh)")
-	fs.StringVar(&ef.tlsCA, "tls-ca", "", "the CA `file` of a tcp:// engine")
-	fs.StringVar(&ef.tlsCert, "tls-cert", "", "the client certificate `file` of a tcp:// engine")
-	fs.StringVar(&ef.tlsKey, "tls-key", "", "the client key `file` of a tcp:// engine")
+	fs.StringVar(&ef.sshKey, "ssh-key", "", "the private key `file` or secret:<NAME> for an ssh:// engine (default the server's --ssh-key, else ~/.ssh)")
+	fs.StringVar(&ef.tlsCA, "tls-ca", "", "the CA `file` or secret:<NAME> of a tcp:// engine")
+	fs.StringVar(&ef.tlsCert, "tls-cert", "", "the client certificate `file` or secret:<NAME> of a tcp:// engine")
+	fs.StringVar(&ef.tlsKey, "tls-key", "", "the client key `file` or secret:<NAME> of a tcp:// engine")
 	fs.BoolVar(&ef.disable, "disable", false, "take no new container; what runs finishes")
 	fs.BoolVar(&ef.enable, "enable", false, "take containers again")
 	positional, err := parseArgs(fs, args)
@@ -49,6 +52,7 @@ func cmdEngine(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 		return exitFor(err)
 	}
 	ef.given = given(fs)
+	ef.data = *data
 	return onStore("engine", *data, fs.Usage, stderr, engineAction(positional, ef, stdout))
 }
 
@@ -82,7 +86,7 @@ func engineAdd(ctx context.Context, st *store.Store, name string, ef *engineFlag
 		return refused("engine add needs --docker and --labels")
 	}
 	e := &store.Engine{Name: name, Kind: "docker", Enabled: true, Max: ef.max}
-	if err := ef.apply(e); err != nil {
+	if err := ef.apply(ctx, st, e); err != nil {
 		return err
 	}
 	if err := st.PutEngine(ctx, *e); err != nil {
@@ -98,7 +102,7 @@ func engineSet(ctx context.Context, st *store.Store, name string, ef *engineFlag
 	} else if err != nil {
 		return err
 	}
-	if err := ef.apply(e); err != nil {
+	if err := ef.apply(ctx, st, e); err != nil {
 		return err
 	}
 	if err := st.PutEngine(ctx, *e); err != nil {
@@ -107,7 +111,7 @@ func engineSet(ctx context.Context, st *store.Store, name string, ef *engineFlag
 	return record(ctx, st, "engine.set", name, api.EngineDetail(e))
 }
 
-func (ef *engineFlags) apply(e *store.Engine) error {
+func (ef *engineFlags) apply(ctx context.Context, st *store.Store, e *store.Engine) error {
 	if ef.disable && ef.enable {
 		return refused("--disable or --enable, not both")
 	}
@@ -130,6 +134,23 @@ func (ef *engineFlags) apply(e *store.Engine) error {
 	ef.setIf("tls-key", &e.TLSKey, ef.tlsKey)
 	e.Enabled = (e.Enabled || ef.enable) && !ef.disable
 	if err := enginepool.Check(e); err != nil {
+		return refused(err.Error())
+	}
+	return ef.checkSecrets(ctx, st, e)
+}
+
+func (ef *engineFlags) checkSecrets(ctx context.Context, st *store.Store, e *store.Engine) error {
+	if !ef.given["ssh-key"] && !ef.given["tls-ca"] && !ef.given["tls-cert"] && !ef.given["tls-key"] {
+		return nil
+	}
+	open := enginepool.StoreOpener(st, func(name string, sealed []byte) ([]byte, error) {
+		key, err := secretbox.LoadOrCreateKey(filepath.Join(ef.data, keyFile))
+		if err != nil {
+			return nil, err
+		}
+		return openSecret(key, name, sealed)
+	})
+	if err := enginepool.CheckSecrets(ctx, e, open); err != nil {
 		return refused(err.Error())
 	}
 	return nil

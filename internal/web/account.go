@@ -72,7 +72,7 @@ var sudoCarries = map[string]formCarry{
 	"POST /admin/apps":                  {form: "app", fields: []string{"name", "org"}},
 	"POST /admin/secrets":               {form: "secret", fields: []string{"name", "kind", "scopes"}},
 	"POST /admin/secrets/{name}/scopes": {form: "scopes", fields: []string{"scopes"}, row: true},
-	"POST /admin/runners/engines":       {form: "engine", fields: []string{"name", "url", "labels", "max", "ssh_key"}},
+	"POST /admin/runners/engines":       {form: "engine", fields: []string{"name", "url", "labels", "max", "ssh_key", "tls_ca", "tls_cert", "tls_key"}},
 	"POST /admin/runners/runners":       {form: "runner", fields: []string{"name", "labels", "executors"}},
 	createJobRoute:                      {form: "job", fields: []string{"yaml"}},
 	saveJobRoute:                        {form: "job", fields: []string{"yaml", "version"}},

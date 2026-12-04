@@ -16,7 +16,7 @@
 </div>
 <div>
 <label class="entry-label" for="engine-url">Docker URL</label>
-<p class="entry-help" id="engine-url-help"><code>unix:///var/run/docker.sock</code>, or <code>ssh://user@host?socket=/path/to/docker.sock</code> to an engine on another machine whose host key is in this server's known_hosts. A tcp:// engine with TLS is added with kipp engine add.</p>
+<p class="entry-help" id="engine-url-help"><code>unix:///var/run/docker.sock</code>, or <code>ssh://user@host?socket=/path/to/docker.sock</code> to an engine on another machine whose host key is in this server's known_hosts, or <code>tcp://host:2376</code> with TLS.</p>
 <input class="entry" id="engine-url" name="url" value="{{$.Fill.Value "engine" "url"}}" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="engine-url-help" required>
 </div>
 <div>
@@ -30,8 +30,21 @@
 </div>
 <div>
 <label class="entry-label" for="engine-key">ssh key</label>
-<p class="entry-help" id="engine-key-help">A file on this server, for an ssh:// engine. Empty is the server's --ssh-key, else its user's own.</p>
-<input class="entry" id="engine-key" name="ssh_key" value="{{$.Fill.Value "engine" "ssh_key"}}" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="engine-key-help">
+<p class="entry-help" id="engine-key-help">For an ssh:// engine: a file secret, <code>secret:NAME</code>, read in memory and given to no stage, or a file on this server. Empty is the server's --ssh-key, else its user's own.</p>
+<input class="entry" id="engine-key" name="ssh_key" value="{{$.Fill.Value "engine" "ssh_key"}}" list="file-secrets" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="engine-key-help">
+</div>
+<div>
+<label class="entry-label" for="engine-tls-ca">TLS CA</label>
+<p class="entry-help" id="engine-tls-help">For a tcp:// engine, the CA, the client certificate and its key: each a file secret, <code>secret:NAME</code>, or a file on this server.</p>
+<input class="entry" id="engine-tls-ca" name="tls_ca" value="{{$.Fill.Value "engine" "tls_ca"}}" list="file-secrets" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="engine-tls-help">
+</div>
+<div>
+<label class="entry-label" for="engine-tls-cert">TLS client certificate</label>
+<input class="entry" id="engine-tls-cert" name="tls_cert" value="{{$.Fill.Value "engine" "tls_cert"}}" list="file-secrets" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="engine-tls-help">
+</div>
+<div>
+<label class="entry-label" for="engine-tls-key">TLS client key</label>
+<input class="entry" id="engine-tls-key" name="tls_key" value="{{$.Fill.Value "engine" "tls_key"}}" list="file-secrets" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="engine-tls-help">
 </div>
 <div><button class="action action-main">Add the engine</button></div>
 </form>
@@ -67,6 +80,7 @@
 <p class="lead">A stage with <code>runs_on</code> runs on a standing runner that carries its labels, or with <code>image</code> in a container kipp starts on an engine that carries them. Both dial this server; a change here takes effect at once.</p>
 
 <datalist id="known-labels">{{range .KnownLabels}}<option value="{{.}}"></option>{{end}}</datalist>
+<datalist id="file-secrets">{{range .FileSecrets}}<option value="secret:{{.}}"></option>{{end}}</datalist>
 
 <h2>Built-in runner</h2>
 {{with .BuiltIn}}<div class="scroll">

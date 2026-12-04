@@ -116,9 +116,9 @@ linters:
       # reads the token from its user's config directory.
       - path: ^internal/cli/client\.go$
         text: "G703|G704|G304"
-      # The ssh key of an engine is the file its admin named, or one of the
-      # user's own under ~/.ssh.
-      - path: ^internal/engine/docker/transport\.go$
+      # The ssh key and TLS files of an engine are the files its admin named,
+      # or the user's own keys under ~/.ssh.
+      - path: ^internal/(engine/docker/material|enginepool/secrets)\.go$
         text: "G304"
       # metrics check reads the file KIPP_METRICS names: the one kipp wrote
       # for the stage it runs in.
@@ -153,6 +153,10 @@ linters:
       # Tests whose subject is a repo URL with a user and password in it,
       # which must stay out of every log.
       - path: ^internal/(cli/runner|config/repo|dispatch/dispatch|engine/docker/client|enginepool/pool)_test\.go$
+        text: "G101"
+      # Tests whose subject is an engine that names the secret of its key,
+      # and that no stage is given it.
+      - path: ^internal/cli/engine_secret_test\.go$
         text: "G101"
       # Tests whose subject is a runner's token: who it lets in, and that it
       # never reaches a stage.

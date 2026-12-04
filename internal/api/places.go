@@ -142,6 +142,13 @@ func (s *Service) AddEngine(ctx context.Context, u *store.User, sess *store.Sess
 	if err := enginepool.Check(&e); err != nil {
 		return fmt.Errorf("%w: %w", ErrBadInput, err)
 	}
+	var open enginepool.Opener
+	if s.deps.Open != nil {
+		open = enginepool.StoreOpener(s.deps.Store, s.deps.Open)
+	}
+	if err := enginepool.CheckSecrets(ctx, &e, open); err != nil {
+		return fmt.Errorf("%w: %w", ErrBadInput, err)
+	}
 	if _, err := s.deps.Store.Engine(ctx, e.Name); err == nil {
 		return fmt.Errorf("%w: an engine called %s is there already", ErrConflict, e.Name)
 	} else if !errors.Is(err, store.ErrNotFound) {
@@ -385,7 +392,12 @@ func (s *Service) DeleteRunner(ctx context.Context, u *store.User, sess *store.S
 // EngineDetail is what the audit says of an engine, from the pages and the
 // command line alike: never a password, which the URL never holds.
 func EngineDetail(e *store.Engine) string {
-	return fmt.Sprintf("%s, labels %s, max %d, %s", enginepool.Redact(e.URL), strings.Join(e.Labels, ","), e.Max, enabled(e.Enabled))
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s, labels %s, max %d, %s", enginepool.Redact(e.URL), strings.Join(e.Labels, ","), e.Max, enabled(e.Enabled))
+	for _, u := range enginepool.SecretUses(e) {
+		fmt.Fprintf(&b, ", %s %s%s", u.Material, enginepool.SecretPrefix, u.Name)
+	}
+	return b.String()
 }
 
 // RunnerDetail is what the audit says of a runner: never its token.

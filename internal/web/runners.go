@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	"github.com/ndthuan/kipp/internal/api"
+	"github.com/ndthuan/kipp/internal/config"
 	"github.com/ndthuan/kipp/internal/enginepool"
 	"github.com/ndthuan/kipp/internal/store"
 )
@@ -35,6 +36,7 @@ type runnersData struct {
 	BuiltIn       *api.BuiltInInfo
 	Engines       []enginepool.EngineStatus
 	Runners       []api.RunnerInfo
+	FileSecrets   []string
 	ServerVersion string
 	Notice        string
 }
@@ -87,6 +89,16 @@ func (s *Site) runnersPage(w http.ResponseWriter, r *http.Request, u *store.User
 	if d.Runners, err = s.api.Service().Runners(r.Context(), u); err != nil {
 		s.fail(w, r, err)
 		return
+	}
+	secrets, err := s.api.Service().Secrets(r.Context(), u)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	for _, row := range secrets.Set {
+		if row.Kind == config.SecretFile {
+			d.FileSecrets = append(d.FileSecrets, row.Name)
+		}
 	}
 	d.ServerVersion = s.version
 	if code == http.StatusOK {
@@ -167,7 +179,8 @@ func (s *Site) setBuiltIn(w http.ResponseWriter, r *http.Request, u *store.User)
 }
 
 func (s *Site) addEngine(w http.ResponseWriter, r *http.Request, u *store.User) {
-	e := store.Engine{Name: r.PostFormValue("name"), URL: r.PostFormValue("url"), SSHKey: r.PostFormValue("ssh_key")}
+	e := store.Engine{Name: r.PostFormValue("name"), URL: r.PostFormValue("url"), SSHKey: r.PostFormValue("ssh_key"),
+		TLSCA: r.PostFormValue("tls_ca"), TLSCert: r.PostFormValue("tls_cert"), TLSKey: r.PostFormValue("tls_key")}
 	max, err := strconv.Atoi(r.PostFormValue("max"))
 	if err != nil {
 		s.refusedForm(w, r, u, addEngineRoute, fmt.Errorf("%w: max: a whole number", api.ErrBadInput))

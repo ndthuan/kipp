@@ -20,6 +20,13 @@ Added:
   `artifacts_days` and is removed after `days`. Tag builds kipp kept
   before are put back under it; one kept by hand stays. The storage report
   of the API has it as `tags_keep`.
+- An engine's ssh key and TLS files may be `secret:<NAME>`, a file secret
+  of kipp's, from `kipp engine add`/`set`, the server's `--ssh-key` and
+  the Runners page, whose Add an engine form now takes TLS too and offers
+  the file secrets. The secret is checked when it is set (set, a file
+  secret, the key or certificate the field stands for), unsealed in memory
+  when kipp dials, and given to no stage: a build whose job names it ends
+  before it starts.
 - A standing runner is renamed with `kipp runner set <name> --name <new>`
   or the Name field of its Edit form on the Runners page. kipp knows a
   runner by an id of its own, so a renamed runner keeps its token, stays

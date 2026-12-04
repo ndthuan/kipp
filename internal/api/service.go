@@ -90,6 +90,7 @@ type Deps struct {
 	Logger        *slog.Logger
 	ClientIP      ClientIP
 	Seal          func(name string, value []byte) ([]byte, error)
+	Open          func(name string, sealed []byte) ([]byte, error)
 	Scanner       *index.Scanner
 	ServerInfo    func() ServerInfo
 	Engines       func() []enginepool.EngineStatus
