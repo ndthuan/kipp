@@ -302,7 +302,7 @@ func TestASafeRestartCompletesWhileAJobWaitsForABuildQuietHoldsBack(t *testing.T
 	files["flow"] = "name: flow\nstages:\n  s: {run: '" + poll + "'}\n"
 	h := newHarness(t, files)
 	flow := h.trigger(t, "flow")
-	h.untilRunning(t, flow.ID)
+	h.untilStage(t, flow.ID, "s", store.StageRunning)
 	st, err := h.d.SetQuiet(ctx, true)
 	if err != nil {
 		t.Fatal(err)
@@ -354,7 +354,7 @@ func TestTheHintNamesTheBuildsHoldingQuietFromTenMinutesOnAndNotBefore(t *testin
 	h := newHarness(t, map[string]string{"flow": "name: flow\nstages:\n  s: {run: '" + block + "'}\n"})
 	ctx := context.Background()
 	b := h.trigger(t, "flow")
-	h.untilRunning(t, b.ID)
+	h.untilStage(t, b.ID, "s", store.StageRunning)
 	st, err := h.d.SetQuiet(ctx, true)
 	if err != nil {
 		t.Fatal(err)
@@ -380,7 +380,7 @@ func TestTheHintStaysSilentWhileABuildIsQueuedOrStartedDuringQuiet(t *testing.T)
 	h := newHarness(t, map[string]string{"flow": "name: flow\nstages:\n  s: {run: '" + block + "'}\n"})
 	ctx := context.Background()
 	first := h.trigger(t, "flow")
-	h.untilRunning(t, first.ID)
+	h.untilStage(t, first.ID, "s", store.StageRunning)
 	second := h.trigger(t, "flow")
 	st, err := h.d.SetQuiet(ctx, true)
 	if err != nil {
