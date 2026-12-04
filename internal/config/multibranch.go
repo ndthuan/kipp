@@ -303,6 +303,15 @@ func IsPR(kind string) bool { return kind == KindPR || kind == KindPRHead }
 // pushed tags.
 func (j *Job) BuildsTags() bool { return j.Origin != nil && j.Origin.Kind == KindTag }
 
+// TagKeep is the tags.keep of the job's multibranch or owner job when the
+// job is its tags' child, and nil otherwise.
+func (j *Job) TagKeep() *TagKeep {
+	if !j.BuildsTags() || j.Multibranch == nil {
+		return nil
+	}
+	return j.Multibranch.Tags.Keep
+}
+
 // OnDefaultBranch reports whether the job is the child of its repo's
 // default branch.
 func (j *Job) OnDefaultBranch() bool {

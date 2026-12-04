@@ -247,6 +247,7 @@ Every key that says which pushed tags build reads the same way:
 tags: ["v*"]                                  # a list: the include alone
 tags: {include: ["v*"], exclude: ["*-rc*"]}   # v1.2.0 builds, v1.2.0-rc1 does not
 tags: {exclude: ["nightly-*"]}                # every tag but these
+tags: {include: ["v*"], keep: {builds: 2, days: 1}}   # multibranch and owner jobs only
 tags: true                                    # every tag
 tags: false                                   # no tag
 ```
@@ -257,7 +258,10 @@ tag when there is no `include`) and no `exclude` pattern does: an
 exclude wins. An empty list, like `false`, builds no tag; an empty
 `include`, a key other than the two, and a pattern `path.Match` cannot
 read are refused. With no `tags` key an ordinary job builds no tag, and a
-multibranch or owner job builds every tag.
+multibranch or owner job builds every tag. `keep`, the retention of tag
+builds ([Keeping tag builds](multibranch.md#keeping-tag-builds)), is a
+multibranch or owner job's alone; under `triggers.webhook.tags` it is
+refused, and the job's own `keep` holds its tag builds.
 
 ### after
 
@@ -350,9 +354,11 @@ form for its params), with `kipp run <job>`, or with
   logs, artifacts, test results and metrics history, beyond the newest
   `builds` (default 100) or older than `days`. A build kept on its page
   ([Keeping a build](builds.md#keeping-a-build)) is never removed and
-  does not count toward `builds`. The sweep runs daily at 03:30 in the
-  server's zone, and after each build. The daily sweep also holds each
-  job's activity to its newest 1,000 lines.
+  does not count toward `builds`. The tag builds of a multibranch or owner
+  job with `tags.keep` are held by that instead
+  ([Keeping tag builds](multibranch.md#keeping-tag-builds)). The sweep
+  runs daily at 03:30 in the server's zone, and after each build. The
+  daily sweep also holds each job's activity to its newest 1,000 lines.
 - `disabled: true` ignores cron, webhook and `after`, refuses a build
   asked for by hand, and fails a build that was queued when a reload
   disabled the job.

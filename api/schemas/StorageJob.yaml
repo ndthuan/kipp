@@ -1,7 +1,7 @@
 type: object
 additionalProperties: false
 description: What one job holds.
-required: [name, builds, kept, keep_builds, keep_days, test_rows, metric_rows, db_bytes, log_bytes, artifact_bytes, gone, parent, until]
+required: [name, builds, kept, keep_builds, keep_days, tags_keep, test_rows, metric_rows, db_bytes, log_bytes, artifact_bytes, gone, parent, until]
 properties:
   name:
     type: string
@@ -15,6 +15,11 @@ properties:
     description: Its keep rule, or for a job whose file is gone the one for removed jobs (100 builds, 90 days).
   keep_days:
     type: integer
+  tags_keep:
+    oneOf:
+      - $ref: TagsKeep.yaml
+      - type: "null"
+    description: For the tags' child of a multibranch or owner job with `tags.keep`, that rule, which holds its builds in place of `keep_builds` and `keep_days`; null otherwise.
   test_rows:
     type: integer
   metric_rows:

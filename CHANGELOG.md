@@ -14,6 +14,12 @@ which this build refuses as a newer one's.
 
 Added:
 
+- `tags.keep: {builds, days, artifacts_days}` of a multibranch or owner
+  job holds its tag builds to a rule instead of kipp keeping every green
+  one: the newest `builds` stay whole, any other loses its artifacts after
+  `artifacts_days` and is removed after `days`. Tag builds kipp kept
+  before are put back under it; one kept by hand stays. The storage report
+  of the API has it as `tags_keep`.
 - The MCP tool `get_build` lists what each metrics guard of the build found
   (`guards`), so a model can tell why a build ended unstable, and the new
   tool `wait_build` waits up to 60 seconds for a build to end and answers as

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ndthuan/kipp/internal/config"
 	"github.com/ndthuan/kipp/internal/storage"
 	"github.com/ndthuan/kipp/internal/store"
 )
@@ -133,5 +134,28 @@ func TestTheServerSaysTheLastSelfCheck(t *testing.T) {
 	eq(t, "ok", c["ok"], true)
 	if e.api.svc.SelfCheckFailed() != nil {
 		t.Fatal("a passed check is said to have failed")
+	}
+}
+
+func TestTheStorageReportGivesTheTagsChildItsTagsKeep(t *testing.T) {
+	e := newEnv(t)
+	e.withStorage(t, 100<<30)
+	parent, err := config.ParseJob("site.yml", []byte("name: site\nmultibranch: {repo: acme/site, tags: {keep: {builds: 2, days: 1}}}\n"))
+	must(t, err)
+	child := parent.Child(config.ChildRecord{Parent: "site", Key: config.TagsKey, Kind: config.KindTag, State: config.ChildLive})
+	e.api.deps.Dispatch.SetSnapshot(e.api.deps.Dispatch.Snapshot().WithJobs(parent, child))
+	must(t, e.st.CreateBuild(context.Background(), &store.Build{Job: child.Name, Parent: "site", Status: store.Success, Trigger: "webhook", TriggerTag: "v1"}))
+	e.finished(t, e.trigger(t, "smoke", ""))
+	got := e.object(t, 200, e.admin, "GET", "/api/v1/admin/storage", "")
+	jobs := map[string]map[string]any{}
+	for _, j := range got["jobs"].([]any) {
+		jobs[j.(map[string]any)["name"].(string)] = j.(map[string]any)
+	}
+	k, ok := jobs["site.tags"]["tags_keep"].(map[string]any)
+	if !ok || k["builds"] != float64(2) || k["days"] != float64(1) || k["artifacts_days"] != nil {
+		t.Fatalf("site.tags: %v", jobs["site.tags"])
+	}
+	if jobs["smoke"]["tags_keep"] != nil {
+		t.Fatalf("smoke: %v", jobs["smoke"])
 	}
 }

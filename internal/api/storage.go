@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/ndthuan/kipp/internal/config"
 	"github.com/ndthuan/kipp/internal/storage"
 	"github.com/ndthuan/kipp/internal/store"
 )
@@ -177,19 +178,33 @@ type dbObjectJSON struct {
 }
 
 type storageJobJSON struct {
-	Name      string `json:"name"`
-	Builds    int    `json:"builds"`
-	Kept      int    `json:"kept"`
-	KeepBuild int    `json:"keep_builds"`
-	KeepDays  int    `json:"keep_days"`
-	Tests     int64  `json:"test_rows"`
-	Metrics   int64  `json:"metric_rows"`
-	DB        int64  `json:"db_bytes"`
-	Logs      int64  `json:"log_bytes"`
-	Artifacts int64  `json:"artifact_bytes"`
-	Gone      string `json:"gone"`
-	Parent    string `json:"parent"`
-	Until     *stamp `json:"until"`
+	Name      string        `json:"name"`
+	Builds    int           `json:"builds"`
+	Kept      int           `json:"kept"`
+	KeepBuild int           `json:"keep_builds"`
+	KeepDays  int           `json:"keep_days"`
+	TagsKeep  *tagsKeepJSON `json:"tags_keep"`
+	Tests     int64         `json:"test_rows"`
+	Metrics   int64         `json:"metric_rows"`
+	DB        int64         `json:"db_bytes"`
+	Logs      int64         `json:"log_bytes"`
+	Artifacts int64         `json:"artifact_bytes"`
+	Gone      string        `json:"gone"`
+	Parent    string        `json:"parent"`
+	Until     *stamp        `json:"until"`
+}
+
+type tagsKeepJSON struct {
+	Builds        int  `json:"builds"`
+	Days          *int `json:"days"`
+	ArtifactsDays *int `json:"artifacts_days"`
+}
+
+func toTagsKeepJSON(k *config.TagKeep) *tagsKeepJSON {
+	if k == nil {
+		return nil
+	}
+	return &tagsKeepJSON{Builds: k.Builds, Days: k.Days, ArtifactsDays: k.ArtifactsDays}
 }
 
 type recommendationJSON struct {
@@ -268,7 +283,7 @@ func toStorageJSON(r *storage.Report) storageJSON {
 		out.Database.Objects = append(out.Database.Objects, dbObjectJSON(o))
 	}
 	for _, j := range r.Jobs {
-		out.Jobs = append(out.Jobs, storageJobJSON{Name: j.Name, Builds: j.Builds, Kept: j.Kept, KeepBuild: j.Keep.Builds, KeepDays: j.Keep.Days,
+		out.Jobs = append(out.Jobs, storageJobJSON{Name: j.Name, Builds: j.Builds, Kept: j.Kept, KeepBuild: j.Keep.Builds, KeepDays: j.Keep.Days, TagsKeep: toTagsKeepJSON(j.TagKeep),
 			Tests: j.Tests, Metrics: j.Metrics, DB: j.DBBytes, Logs: j.Logs, Artifacts: j.Artifacts, Gone: j.Gone, Parent: j.Parent, Until: stampSince(j.Until)})
 	}
 	for _, rec := range r.Recommendations {

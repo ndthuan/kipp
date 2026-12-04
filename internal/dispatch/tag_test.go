@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/ndthuan/kipp/internal/config"
+	"github.com/ndthuan/kipp/internal/retain"
 	"github.com/ndthuan/kipp/internal/store"
 )
 
@@ -82,6 +83,27 @@ func TestAGreenTagBuildIsKeptAndARedOneIsNot(t *testing.T) {
 		if (got.KeptAt != nil) != kept || kept && got.KeptBy != "kipp" {
 			t.Errorf("tag %s (%s): kept by %q at %v, want kept %v", got.TriggerTag, got.Status, got.KeptBy, got.KeptAt, kept)
 		}
+	}
+}
+
+func TestAGreenTagBuildIsNotKeptWhenTheJobHasTagsKeepAndTheRuleRemovesTheOlder(t *testing.T) {
+	r := newRepo(t)
+	green := r.commit("main", map[string]string{".kipp.yml": oneStage("true")})
+	h := newHarness(t, map[string]string{"site": "name: site\nmultibranch: {repo: acme/site, clone: '" + r.dir + "', tags: {keep: {builds: 1, days: 0}}}\nconcurrency: parallel\n"},
+		func(o *Options) { o.Retain = retain.Job })
+	h.withChildren(t, tagsChild)
+	first := h.tagged(t, "v1", green)
+	second := h.tagged(t, "v2", green)
+	ctx := context.Background()
+	if _, err := h.st.Build(ctx, first.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("the older tag build outlived tags.keep {builds: 1, days: 0}: %v", err)
+	}
+	got, err := h.st.Build(ctx, second.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != store.Success || got.KeptAt != nil {
+		t.Fatalf("the newest tag build: %s, kept by %q", got.Status, got.KeptBy)
 	}
 }
 

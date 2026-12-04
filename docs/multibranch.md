@@ -139,7 +139,45 @@ stages `when: {default_branch: true}` or `when: {tags: [...]}`.
   ([Commit statuses](#commit-statuses)).
 - It keeps the parent's `keep`, and a tag's build that ends `success` or
   `unstable` is kept by kipp, as the record of a release, until someone
-  stops keeping it ([Keeping a build](builds.md#keeping-a-build)).
+  stops keeping it ([Keeping a build](builds.md#keeping-a-build)), unless
+  `tags` has a `keep` ([Keeping tag builds](#keeping-tag-builds)).
+
+### Keeping tag builds
+
+Tag builds kept by kipp are never removed, and their artifacts add up.
+`tags.keep` holds them to a rule instead:
+
+```yaml
+multibranch:
+  repo: acme/site
+  tags:
+    include: ["v*"]
+    keep: {builds: 2, days: 1, artifacts_days: 0}
+```
+
+- `builds` (1 or more) is how many of the newest ended tag builds always
+  stay whole, whatever their status and age.
+- `days` (0 or more): any other tag build queued more than `days` days ago
+  is removed, with its logs, artifacts, test results and metrics history,
+  as the job's `keep` removes a build. `0` removes every one but the
+  newest `builds` as soon as the next build ends or the daily sweep runs.
+- `artifacts_days` (0 or more): any other tag build queued more than
+  `artifacts_days` days ago loses its artifacts, each a row
+  `artifacts.remove` of the audit; the build, its logs and its test results
+  stay. With `days` it must be under `days`.
+- One of `days` and `artifacts_days` is needed. With `artifacts_days` and
+  no `days`, tag builds are never removed and only their artifacts go: the
+  history stays.
+
+With `tags.keep`, kipp keeps no tag build itself, the job's `keep` does not
+hold for `<parent>.tags`, and a tag build kipp kept before is put back
+under the rule the next time it runs. A build a user kept by hand stays
+kept and does not count toward `builds` (a user named `kipp` is taken for
+kipp here). `kipp check` refuses `builds` under 1, a negative day count,
+neither day count, `artifacts_days` not under `days`, and any other key.
+The tags' child shows its rule in the Keep column of Jobs on the
+housekeeping page, and the storage report of the API has it as
+`tags_keep`.
 - A scan lists branches and pull requests, never tags: a tag pushed while
   kipp was not listening is built by pushing it again, or by Build again
   on an earlier build of it.

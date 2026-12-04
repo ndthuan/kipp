@@ -103,3 +103,85 @@ func TestABranchNamedTagsNeverTakesTheTagsChildsKey(t *testing.T) {
 		t.Fatalf("branch tags has key %q", key)
 	}
 }
+
+func tagsChildOf(t *testing.T, file, body string) *Job {
+	t.Helper()
+	j, err := ParseJob(file, []byte(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j.Owner != nil {
+		j = j.Node(RepoRecord{Owner: "acme", Key: "site", Repo: "acme/site", State: RepoLive})
+	}
+	return j.Child(ChildRecord{Parent: j.Name, Key: TagsKey, Kind: KindTag, State: ChildLive})
+}
+
+func TestTagsKeepOfAMultibranchOrOwnerJobIsTheRuleOfItsTagsChildAlone(t *testing.T) {
+	for file, body := range map[string]string{
+		"site.yml": "name: site\nkeep: {builds: 50, days: 30}\nmultibranch: {repo: acme/site, tags: {include: [\"v*\"], keep: {builds: 2, days: 1, artifacts_days: 0}}}\n",
+		"acme.yml": "name: acme\nkeep: {builds: 50, days: 30}\nowner: {login: acme, token: GH, tags: {include: [\"v*\"], keep: {builds: 2, days: 1, artifacts_days: 0}}}\n",
+	} {
+		c := tagsChildOf(t, file, body)
+		k := c.TagKeep()
+		if k == nil || k.Builds != 2 || k.Days == nil || *k.Days != 1 || k.ArtifactsDays == nil || *k.ArtifactsDays != 0 {
+			t.Fatalf("%s: the tags' child has tags.keep %+v", file, k)
+		}
+		if !c.Multibranch.Tags.Matches("v1") || c.Multibranch.Tags.Matches("nightly") {
+			t.Errorf("%s: keep beside include changed which tags build", file)
+		}
+		branch := *c
+		branch.Origin = &ChildRecord{Key: "main", Kind: KindBranch, Branch: "main"}
+		if branch.TagKeep() != nil {
+			t.Errorf("%s: a branch's child has a tags.keep", file)
+		}
+	}
+	plain := tagsChildOf(t, "site.yml", "name: site\nmultibranch: {repo: acme/site, tags: [\"v*\"]}\n")
+	if plain.TagKeep() != nil {
+		t.Fatalf("a job with no tags.keep has %+v", plain.TagKeep())
+	}
+	noDays := tagsChildOf(t, "site.yml", "name: site\nmultibranch: {repo: acme/site, tags: {keep: {builds: 3, artifacts_days: 7}}}\n")
+	if k := noDays.TagKeep(); k == nil || k.Days != nil || *k.ArtifactsDays != 7 || !noDays.Multibranch.Tags.Matches("anything") {
+		t.Fatalf("tags: {keep: ...} alone: %+v, filter %+v", k, noDays.Multibranch.Tags)
+	}
+}
+
+func TestATagsKeepThatCannotHoldIsRefused(t *testing.T) {
+	for keep, want := range map[string]string{
+		`{builds: 0, days: 1}`:                     "builds",
+		`{days: 1}`:                                "builds",
+		`{builds: 2, days: -1}`:                    "days",
+		`{builds: 2}`:                              "days or artifacts_days",
+		`{builds: 2, artifacts_days: -1}`:          "artifacts_days",
+		`{builds: 2, days: 3, artifacts_days: 3}`:  "artifacts_days",
+		`{builds: 2, days: 1, months: 1}`:          "months",
+		`{builds: two, days: 1}`:                   "builds",
+		`[2, 1]`:                                   "tags.keep",
+		`{builds: 2, days: 1, artifacts_days: []}`: "artifacts_days",
+	} {
+		_, err := ParseJob("site.yml", []byte("name: site\nmultibranch: {repo: acme/site, tags: {keep: "+keep+"}}\n"))
+		if err == nil || !strings.Contains(err.Error(), "tags") || !strings.Contains(err.Error(), want) {
+			t.Errorf("tags.keep %s: %v, want an error naming %s", keep, err, want)
+		}
+	}
+	_, err := ParseJob("acme.yml", []byte("name: acme\nowner: {login: acme, token: GH, tags: {keep: {builds: 0, days: 1}}}\n"))
+	if err == nil || !strings.Contains(err.Error(), "owner.tags.keep") {
+		t.Fatalf("an owner job's bad tags.keep: %v", err)
+	}
+	_, err = ParseJob("rel.yml", []byte("name: rel\ntriggers:\n  webhook:\n    repo: o/r\n    tags: {include: [\"v*\"], keep: {builds: 2, days: 1}}\nstages:\n  s: {run: true}\n"))
+	if err == nil || !strings.Contains(err.Error(), "triggers.webhook.tags.keep") {
+		t.Fatalf("a job's webhook took tags.keep: %v", err)
+	}
+}
+
+func TestATagsKeepReadsAsTheLineThatSetsIt(t *testing.T) {
+	one, zero := 1, 0
+	for want, k := range map[string]TagKeep{
+		"tags.keep: {builds: 2, days: 1}":                    {Builds: 2, Days: &one},
+		"tags.keep: {builds: 3, artifacts_days: 0}":          {Builds: 3, ArtifactsDays: &zero},
+		"tags.keep: {builds: 1, days: 1, artifacts_days: 0}": {Builds: 1, Days: &one, ArtifactsDays: &zero},
+	} {
+		if got := k.String(); got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
+	}
+}

@@ -5806,6 +5806,11 @@ components:
         parent:
           description: The multibranch job of a branch or pull request; empty otherwise.
           type: string
+        tags_keep:
+          description: For the tags' child of a multibranch or owner job with `tags.keep`, that rule, which holds its builds in place of `keep_builds` and `keep_days`; null otherwise.
+          oneOf:
+            - $ref: "#/components/schemas/TagsKeep"
+            - type: "null"
         test_rows:
           type: integer
         until:
@@ -5816,6 +5821,7 @@ components:
         - kept
         - keep_builds
         - keep_days
+        - tags_keep
         - test_rows
         - metric_rows
         - db_bytes
@@ -5907,6 +5913,28 @@ components:
         - saving_bytes
         - change
         - until
+      type: object
+    TagsKeep:
+      additionalProperties: false
+      description: "The `tags.keep` of a multibranch or owner job: the newest `builds` ended tag builds stay whole, any other loses its artifacts once older than `artifacts_days` and is removed once older than `days`."
+      properties:
+        artifacts_days:
+          description: Null when their artifacts go only with the build.
+          type:
+            - integer
+            - "null"
+        builds:
+          minimum: 1
+          type: integer
+        days:
+          description: Null when tag builds are never removed by age.
+          type:
+            - integer
+            - "null"
+      required:
+        - builds
+        - days
+        - artifacts_days
       type: object
     TestResult:
       additionalProperties: false

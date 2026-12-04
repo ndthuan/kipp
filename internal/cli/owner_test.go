@@ -165,6 +165,18 @@ func TestCheckRefusesAnOwnerJobThatGivesBothAuthsOrNeither(t *testing.T) {
 	}
 }
 
+func TestCheckTakesAnOwnerJobsTagsKeepAndRefusesOneThatCannotHold(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "acme.yml"), "name: acme\nowner: {login: acme, token: T, tags: {include: [\"v*\"], keep: {builds: 2, days: 1}}}\n", 0o600)
+	if code, out, errOut := kipp("", "check", dir); code != 0 || out != "ok: 1 job\n" {
+		t.Fatal(code, out, errOut)
+	}
+	write(t, filepath.Join(dir, "acme.yml"), "name: acme\nowner: {login: acme, token: T, tags: {keep: {builds: 0, days: 1}}}\n", 0o600)
+	if code, _, errOut := kipp("", "check", dir); code != 1 || !strings.Contains(errOut, "owner.tags.keep.builds") {
+		t.Fatal(code, errOut)
+	}
+}
+
 func TestHookPlanSaysWhyItIsOff(t *testing.T) {
 	s := &server{}
 	plan := s.hookPlan(t.Context(), "acme")

@@ -464,6 +464,9 @@ func (s *Store) MarkRunningLost(ctx context.Context, at time.Time) (int64, []Los
 	return n, stages, nil
 }
 
+// KeptByKipp is who a build kipp kept itself, a tag's, is kept by.
+const KeptByKipp = "kipp"
+
 // KeepBuild marks a build as kept by by from at: OldBuilds no longer offers
 // it, nor counts it toward the job's limit.
 func (s *Store) KeepBuild(ctx context.Context, id int64, by string, at time.Time) error {
@@ -493,6 +496,35 @@ func (s *Store) OldBuilds(ctx context.Context, job string, keepBuilds, keepDays 
 		return nil, nil
 	}
 	return collect(ctx, s.db, scanOne[int64], `SELECT id FROM builds WHERE job = ? AND status NOT IN ('queued','running') AND kept_at IS NULL AND (`+strings.Join(conds, " OR ")+`) ORDER BY id`, args...)
+}
+
+const beyondNewest = `b.job = ? AND b.status NOT IN ('queued','running') AND b.kept_at IS NULL AND b.queued_at < ?
+	AND b.id NOT IN (SELECT id FROM builds WHERE job = ? AND status NOT IN ('queued','running') AND kept_at IS NULL ORDER BY id DESC LIMIT ?)`
+
+// BuildsBeyond lists the ended builds of job that are not kept, not one of
+// its newest keepBuilds ended builds that are not kept, and queued before
+// before, oldest first.
+func (s *Store) BuildsBeyond(ctx context.Context, job string, keepBuilds int, before time.Time) ([]int64, error) {
+	return collect(ctx, s.db, scanOne[int64], `SELECT b.id FROM builds b WHERE `+beyondNewest+` ORDER BY b.id`, job, ts(before), job, keepBuilds)
+}
+
+// ArtifactsBeyond is BuildsBeyond of the builds that still have
+// artifacts, with what each one's come to.
+func (s *Store) ArtifactsBeyond(ctx context.Context, job string, keepBuilds int, before time.Time) ([]ArtifactBuild, error) {
+	return collect(ctx, s.db, func(row scanner) (b ArtifactBuild, err error) {
+		return b, row.Scan(&b.ID, &b.Job, &b.Number, &b.Size)
+	}, `SELECT b.id, b.job, b.number, SUM(a.size) FROM artifacts a JOIN builds b ON b.id = a.build_id WHERE `+beyondNewest+`
+		GROUP BY b.id ORDER BY b.id`, job, ts(before), job, keepBuilds)
+}
+
+// UnkeepBuildsBy puts every build of job kept by by back under the job's
+// rules, and is how many it put back.
+func (s *Store) UnkeepBuildsBy(ctx context.Context, job, by string) (int64, error) {
+	res, err := s.db.ExecContext(ctx, `UPDATE builds SET kept_by = '', kept_at = NULL WHERE job = ? AND kept_by = ? AND kept_at IS NOT NULL`, job, by)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
 }
 
 // DeleteBuild removes a build and, by cascade, its stages and tests.

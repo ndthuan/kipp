@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/ndthuan/kipp/internal/api"
+	"github.com/ndthuan/kipp/internal/config"
 	"github.com/ndthuan/kipp/internal/storage"
 	"github.com/ndthuan/kipp/internal/store"
 )
@@ -273,4 +274,16 @@ func TestTheHousekeepingTablesScrollInsideTheirOwnBoxAndTheirTextStaysOutside(t 
 	}
 	_, frag := get(t, admin, e.srv.URL+"/admin/housekeeping/sections/self-check")
 	contains(t, frag, `<section id="self-check" class="panel stack">`)
+}
+
+func TestTheJobsOfHousekeepingShowTheTagsChildsTagsKeepAsItsKeep(t *testing.T) {
+	e := site(t, withStorage)
+	parent, err := config.ParseJob("site.yml", []byte("name: site\nmultibranch: {repo: acme/site, tags: {keep: {builds: 2, days: 1}}}\n"))
+	must(t, err)
+	child := parent.Child(config.ChildRecord{Parent: "site", Key: config.TagsKey, Kind: config.KindTag, State: config.ChildLive})
+	e.d.SetSnapshot(e.d.Snapshot().WithJobs(parent, child))
+	gone(t, e, child.Name)
+	code, frag := get(t, e.login(t, "admin"), e.srv.URL+"/admin/housekeeping/sections/jobs")
+	eq(t, "jobs", code, http.StatusOK)
+	contains(t, frag, "<code>site.tags</code>", "<td><code>tags.keep: {builds: 2, days: 1}</code></td>")
 }

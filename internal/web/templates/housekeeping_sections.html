@@ -88,7 +88,7 @@
 <td><code>{{.Name}}</code>{{if eq .Gone "removed"}} <span class="sub">job file gone</span>{{else if eq .Gone "closed"}} <span class="sub">branch or pull request gone</span>{{end}}</td>
 <td>{{bytes .Bytes}}</td>
 <td>{{.Builds}}{{if .Kept}} <span class="sub">{{.Kept}} kept</span>{{end}}</td>
-<td>{{if .Gone}}{{.Keep.Days}} days{{else}}{{.Keep.Builds}}{{if .Keep.Days}}, {{.Keep.Days}} days{{end}}{{end}}</td>
+<td>{{if .Gone}}{{.Keep.Days}} days{{else if .TagKeep}}<code>{{.TagKeep}}</code>{{else}}{{.Keep.Builds}}{{if .Keep.Days}}, {{.Keep.Days}} days{{end}}{{end}}</td>
 <td>{{rows .Tests}}</td>
 <td>{{rows .Metrics}}</td>
 <td>{{bytes .Logs}}</td>

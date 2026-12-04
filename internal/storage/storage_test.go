@@ -600,3 +600,11 @@ func TestAStoppedServiceStartsNoMoreWork(t *testing.T) {
 		t.Fatalf("ran %d, %+v, quiet %v", ran, h.svc.CompactState(), h.quiet.log)
 	}
 }
+
+func TestATagsChildUnderTagsKeepIsToldNothingAboutTheParentsKeep(t *testing.T) {
+	two := 2
+	got := Recommend(report(Job{Name: "m.tags", Parent: "m", Builds: 10, DBBytes: 900, TagKeep: &config.TagKeep{Builds: 2, Days: &two}}))
+	if len(got) != 0 {
+		t.Fatalf("%+v", got)
+	}
+}

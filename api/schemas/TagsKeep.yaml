@@ -1,0 +1,14 @@
+type: object
+additionalProperties: false
+description: "The `tags.keep` of a multibranch or owner job: the newest `builds` ended tag builds stay whole, any other loses its artifacts once older than `artifacts_days` and is removed once older than `days`."
+required: [builds, days, artifacts_days]
+properties:
+  builds:
+    type: integer
+    minimum: 1
+  days:
+    type: [integer, "null"]
+    description: Null when tag builds are never removed by age.
+  artifacts_days:
+    type: [integer, "null"]
+    description: Null when their artifacts go only with the build.

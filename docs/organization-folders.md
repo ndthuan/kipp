@@ -28,7 +28,7 @@ owner:
   path: .kipp.yml
   branches: [default]
   pull_requests: merge
-  tags: {exclude: ["*-rc*"]}       # default: every pushed tag; false for none
+  tags: {exclude: ["*-rc*"], keep: {builds: 2, days: 30}}  # default: every pushed tag, kept; false for none
   scan: 30m                        # at least 5m; 0 for never
   orphans: {days: 7}
   repos:
@@ -51,7 +51,8 @@ triggers:
 `branches`, `pull_requests`, `branch_with_pr`, `rebuild_on_base`, `tags`,
 `scan` and `orphans` mean what they do in a multibranch job, for every
 repo: with no `tags`, every repo builds every tag pushed to it
-([Tags](multibranch.md#tags)).
+([Tags](multibranch.md#tags)), and `tags.keep` holds every repo's tag
+builds ([Keeping tag builds](multibranch.md#keeping-tag-builds)).
 
 The job's `secrets`, `locks`, `stage_locks`, `env`, `timeout`, `keep` and
 `cron` are the defaults of every repo, and its `params` and `side_builds`

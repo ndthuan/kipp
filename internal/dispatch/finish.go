@@ -186,11 +186,11 @@ func (d *Dispatcher) runHook(ctx context.Context, b *store.Build, job *config.Jo
 }
 
 func (d *Dispatcher) keepTag(ctx context.Context, b *store.Build, job *config.Job) {
-	if !job.BuildsTags() {
+	if !job.BuildsTags() || job.TagKeep() != nil {
 		return
 	}
 	now := time.Now()
-	if err := d.st.KeepBuild(ctx, b.ID, "kipp", now); err != nil {
+	if err := d.st.KeepBuild(ctx, b.ID, store.KeptByKipp, now); err != nil {
 		d.log.Error("keeping a tag's build", "job", b.Job, "number", b.Number, "err", err)
 		return
 	}

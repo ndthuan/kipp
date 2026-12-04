@@ -58,7 +58,7 @@ func Recommend(r *Report) []Recommendation {
 func percent(f float64) string { return fmt.Sprintf("%.0f%%", 100*f) }
 
 func keepFewer(j Job, used int64) (Recommendation, bool) {
-	if j.Gone != "" || j.Builds < 2 || used <= 0 || float64(j.DBBytes) <= JobShare*float64(used) {
+	if j.Gone != "" || j.TagKeep != nil || j.Builds < 2 || used <= 0 || float64(j.DBBytes) <= JobShare*float64(used) {
 		return Recommendation{}, false
 	}
 	n := FewerBuilds(j.DBBytes, j.Builds, used)

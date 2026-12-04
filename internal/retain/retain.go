@@ -42,7 +42,7 @@ const (
 // Job removes the job's builds beyond its keep rule, with their log folders,
 // and gives the pages they freed back to the disk.
 func Job(ctx context.Context, st *store.Store, job *config.Job, logsDir string, now time.Time) error {
-	n, err := apply(ctx, st, job.Name, job.Keep, logsDir, now)
+	n, err := applyJob(ctx, st, job, logsDir, now)
 	if n > 0 {
 		_, verr := st.IncrementalVacuum(ctx)
 		err = errors.Join(err, verr)
@@ -83,6 +83,13 @@ func singleElement(name string) error {
 		return fmt.Errorf("retain: job name %q is not a single path element", name)
 	}
 	return nil
+}
+
+func applyJob(ctx context.Context, st *store.Store, job *config.Job, logsDir string, now time.Time) (int, error) {
+	if k := job.TagKeep(); k != nil {
+		return applyTags(ctx, st, job.Name, k, logsDir, now)
+	}
+	return apply(ctx, st, job.Name, job.Keep, logsDir, now)
 }
 
 func apply(ctx context.Context, st *store.Store, name string, keep config.Keep, logsDir string, now time.Time) (int, error) {
@@ -176,7 +183,12 @@ func Sweep(ctx context.Context, st *store.Store, snap *config.Snapshot, logsDir 
 		rules[name] = removedKeep
 	}
 	total := 0
-	for _, name := range slices.Concat(names, removed) {
+	for _, name := range names {
+		n, err := applyJob(ctx, st, snap.Jobs[name], logsDir, now)
+		total += n
+		errs = append(errs, err)
+	}
+	for _, name := range removed {
 		n, err := apply(ctx, st, name, rules[name], logsDir, now)
 		total += n
 		errs = append(errs, err)

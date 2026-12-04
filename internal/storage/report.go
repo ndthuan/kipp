@@ -82,6 +82,7 @@ type Job struct {
 	Name            string
 	Builds, Kept    int
 	Keep            config.Keep
+	TagKeep         *config.TagKeep
 	Tests, Metrics  int64
 	DBBytes         int64
 	Logs, Artifacts int64
@@ -297,7 +298,7 @@ func (s *Service) jobs(ctx context.Context, db *Database) ([]Job, error) {
 		j.DBBytes = int64(perTest*float64(j.Tests) + perMetric*float64(j.Metrics) + perBuild*float64(j.Builds))
 		j.Parent = parents[j.Name]
 		if job, ok := snap.Jobs[j.Name]; ok {
-			j.Keep = job.Keep
+			j.Keep, j.TagKeep = job.Keep, job.TagKeep()
 		} else {
 			j.Gone = GoneRemoved
 			if j.Parent != "" {

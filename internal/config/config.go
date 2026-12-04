@@ -504,6 +504,9 @@ func (j *Job) checkTriggers() error {
 			return fmt.Errorf("job %s: triggers.webhook.branches: %q is not a pattern path.Match reads", j.Name, p)
 		}
 	}
+	if w.Tags != nil && w.Tags.Keep != nil {
+		return fmt.Errorf("job %s: triggers.webhook.tags.keep: only a multibranch or owner job's tags take keep; the job's own keep holds its tag builds", j.Name)
+	}
 	if w.Tags != nil {
 		return w.Tags.check("job " + j.Name + ": triggers.webhook.tags")
 	}

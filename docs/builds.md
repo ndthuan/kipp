@@ -412,7 +412,10 @@ A build of a pushed tag by a multibranch or owner job that ends `success`
 or `unstable` is kept by `kipp` itself, as the record of a release, and
 its job's activity says `#3 kept by kipp: the build of tag v1.2.0`; a red
 one is under the job's `keep` as any build is. "Stop keeping" puts a
-tag's build back under the rules too ([Tags](multibranch.md#tags)).
+tag's build back under the rules too ([Tags](multibranch.md#tags)). A job
+whose `tags` has a `keep` is kept nothing by kipp: its rule holds the tag
+builds, and those kipp kept before are put back under it
+([Keeping tag builds](multibranch.md#keeping-tag-builds)).
 
 ## Test results
 
