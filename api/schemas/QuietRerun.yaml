@@ -12,4 +12,4 @@ properties:
     type: boolean
     description: |
       Restart the server now, once the builds are chosen. Refused (409),
-      with nothing restarted, while any other build runs or waits.
+      with nothing restarted, while any other build runs.

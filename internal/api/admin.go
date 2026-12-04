@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/ndthuan/kipp/internal/auth"
 	"github.com/ndthuan/kipp/internal/config"
@@ -410,8 +411,9 @@ func (s *Service) Quiet(ctx context.Context, u *store.User) (dispatch.QuietState
 	return s.deps.Dispatch.QuietState(ctx)
 }
 
-// Quieting is whether the server is quiet, for the banner every user sees.
-func (s *Service) Quieting() bool { return s.deps.Dispatch.Quiet() }
+// QuietSince is when the server turned quiet, zero when it is not, for the
+// banner every user sees.
+func (s *Service) QuietSince() time.Time { return s.deps.Dispatch.QuietSince() }
 
 // SetQuiet makes the server quiet or ends it (dispatch.SetQuiet). Like a
 // reload it is an admin's, token or browser alike: up.sh makes the server
@@ -496,7 +498,7 @@ func (s *Service) runningIDs(ctx context.Context, names []BuildName) ([]int64, e
 
 func (s *Service) restart(ctx context.Context, u *store.User, st dispatch.QuietState) error {
 	switch {
-	case st.Running+st.Queued > 0:
+	case !st.Idle():
 		return fmt.Errorf("%w: not restarted: %s, and a restart now would lose them", ErrConflict, st.Counts())
 	case s.deps.Restart == nil:
 		return fmt.Errorf("%w: this server cannot restart itself; restart it as you started it", ErrConflict)

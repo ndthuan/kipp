@@ -301,8 +301,9 @@ Server page (`/admin/server`, in the menu under the admin's name):
 
 A safe restart makes the server quiet ([Restarting without losing
 builds](operations.md#restarting-without-losing-builds)), so that no
-build starts and the triggers are refused, and waits until the builds that
-run have ended (at most 2 hours, then it gives up, turns quiet off again
+build starts, a queued one included, and the triggers are refused, and
+waits until the builds that run have ended (the queued ones stay queued
+through the restart) (at most 2 hours, then it gives up, turns quiet off again
 and restarts nothing). Only then does it back up the database and the
 secrets' key, and restart. No build is lost. Unticking the box and pressing
 the button asks again on a page of its own, which says how many running
@@ -402,8 +403,9 @@ with the reason, or `skipped` when one it needs failed, in this order:
 5. **migrate**: a copy of the database, made through SQLite as the
    upgrade's backup is, migrated by the new binary's `kipp migrate`, then
    checked with `PRAGMA integrity_check`.
-6. **builds**: how many builds run and wait now, which a safe restart would
-   wait for, so you know how long the real one's quiet would last.
+6. **builds**: how many builds run now, which a safe restart would wait
+   for, so you know how long the real one's quiet would last, and how many
+   wait, which stay queued through the restart and start after it.
 
 The command exits 0 when every check passed and 1 otherwise; the temporary
 files are removed at the end, pass or fail. The new binary runs as a

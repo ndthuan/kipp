@@ -552,10 +552,15 @@ func TestQuietIsMadeFromTheServerPageAndEveryPageSaysSo(t *testing.T) {
 	eq(t, "led to", res.Header.Get("Location"), "/admin/server?done=quiet-on")
 	contains(t, e.audit(t), "admin quiet")
 	_, page = get(t, admin, e.srv.URL+"/admin/server")
-	contains(t, page, `action="/admin/server/quiet/off"`, "Take builds again", "nothing is left")
+	contains(t, page, `action="/admin/server/quiet/off"`, "Take builds again", "nothing runs, so kipp may be restarted.")
+	must(t, e.st.CreateBuild(context.Background(), &store.Build{Job: "smoke", Status: store.Queued, Trigger: "api"}))
+	_, page = get(t, admin, e.srv.URL+"/admin/server")
+	contains(t, page, "1 queued: nothing runs, so kipp may be restarted; the queued builds start after it.")
+	_, page = get(t, bob, e.srv.URL+"/queue")
+	contains(t, page, "held while kipp is quiet; it starts when quiet ends or after the restart")
 	for _, path := range []string{"/", "/jobs/smoke"} {
 		_, page = get(t, bob, e.srv.URL+path)
-		contains(t, page, "kipp is quiet")
+		contains(t, page, `kipp is quiet since <time class="when"`, "no build starts, a queued one included")
 	}
 	_, page = get(t, e.anon(t), e.srv.URL+"/login")
 	lacks(t, page, "kipp is quiet")

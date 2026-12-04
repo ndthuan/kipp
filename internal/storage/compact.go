@@ -176,7 +176,7 @@ func (s *Service) compactQuiet(ctx context.Context) (store.Compacted, error) {
 	}
 	s.setCompact(func(st *CompactState) { st.HoldsQuiet = true })
 	deadline := s.o.Now().Add(CompactWait)
-	for c.Running+c.Queued > 0 {
+	for c.Running > 0 {
 		s.setCompact(func(st *CompactState) { st.Running, st.Queued = c.Running, c.Queued })
 		if !s.o.Now().Before(deadline) {
 			return store.Compacted{}, fmt.Errorf("still busy after %s (%d running, %d queued); nothing was compacted", CompactWait, c.Running, c.Queued)

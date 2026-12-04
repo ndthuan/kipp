@@ -88,6 +88,18 @@ Added:
 
 Changed:
 
+- Quiet starts no build, a queued one included: a build queued before
+  quiet began stays queued (the Queue page says it is held while kipp is
+  quiet, `waiting` is `quiet` in the API) and starts when quiet ends or
+  after the restart, through which it stays queued. A safe restart, an
+  upgrade, a compact, `kipp quiet on --wait` and `idle` in
+  `GET /api/v1/admin/quiet` wait for the running builds alone. Before, a
+  queued build still started while quiet, which the banner denied.
+- `kipp quiet status` and the banner every page shows while quiet say
+  since when the server is quiet.
+- An upgrade without a safe restart says that only the running builds end
+  as `lost` and the queued ones stay queued; it said the queued ones were
+  lost too.
 - A build that is not a release is named `latest-r<N>-<commit>`, N being
   the number of commits in its history, so builds sort by age at a glance;
   it was `latest-<commit time>-<commit>`. Building from a shallow clone,

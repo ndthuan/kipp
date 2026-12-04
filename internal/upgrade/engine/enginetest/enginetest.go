@@ -154,6 +154,7 @@ type Server struct {
 	mu       sync.Mutex
 	quiet    bool
 	busy     int
+	queued   int
 	calls    []bool
 	changes  chan struct{}
 	Switched atomic.Int32
@@ -203,14 +204,21 @@ func (f *Server) SetQuiet(_ context.Context, on bool) (engine.Counts, error) {
 	f.quiet = on
 	f.calls = append(f.calls, on)
 	f.notify()
-	return engine.Counts{Quiet: f.quiet, Running: f.busy}, nil
+	return engine.Counts{Quiet: f.quiet, Running: f.busy, Queued: f.queued}, nil
 }
 
 // Counts is what the dispatcher says of quiet and the builds.
 func (f *Server) Counts(context.Context) (engine.Counts, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return engine.Counts{Quiet: f.quiet, Running: f.busy}, nil
+	return engine.Counts{Quiet: f.quiet, Running: f.busy, Queued: f.queued}, nil
+}
+
+// SetQueued sets how many builds wait in the queue.
+func (f *Server) SetQueued(n int) {
+	f.mu.Lock()
+	f.queued = n
+	f.mu.Unlock()
 }
 
 // SetBusy sets how many builds run.

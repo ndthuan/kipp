@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ndthuan/kipp/internal/config"
 	"github.com/ndthuan/kipp/internal/store"
 	"github.com/ndthuan/kipp/internal/waitfor"
 )
@@ -37,7 +38,7 @@ func TestQuietRefusesEveryTriggerAndSaysWhy(t *testing.T) {
 	}
 }
 
-func TestQuietLetsRunningAndQueuedBuildsEnd(t *testing.T) {
+func TestQuietLetsARunningBuildEndAndHoldsAQueuedOneUntilItEnds(t *testing.T) {
 	block, open := gated(t)
 	h := newHarness(t, map[string]string{"a": "name: a\nstages:\n  s: {run: '" + block + "'}\n"})
 	ctx := context.Background()
@@ -52,15 +53,64 @@ func TestQuietLetsRunningAndQueuedBuildsEnd(t *testing.T) {
 		t.Fatalf("%v", err)
 	}
 	open()
-	for _, id := range []int64{first.ID, second.ID} {
-		if b := h.wait(t, id); b.Status != store.Success {
-			t.Fatalf("#%d ended %v: quiet must not cut a build short", b.Number, b.Status)
-		}
+	if b := h.wait(t, first.ID); b.Status != store.Success {
+		t.Fatalf("#%d ended %v: quiet must not cut a build short", b.Number, b.Status)
 	}
-	eventually(t, "nothing is left", func() bool {
-		st, _ := h.d.QuietState(ctx)
-		return st.On && st.Running == 0 && st.Queued == 0
-	})
+	h.d.schedule(ctx)
+	if b, _ := h.st.Build(ctx, second.ID); b.Status != store.Queued {
+		t.Fatalf("#%d is %v while quiet, want it held queued", b.Number, b.Status)
+	}
+	if st, _ := h.d.QuietState(ctx); !st.On || st.Running != 0 || st.Queued != 1 {
+		t.Fatalf("%+v, want nothing running and the one held queued", st)
+	}
+	if _, err := h.d.SetQuiet(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	if b := h.wait(t, second.ID); b.Status != store.Success {
+		t.Fatalf("#%d ended %v after quiet", b.Number, b.Status)
+	}
+}
+
+func TestTheEndOfQuietStartsAHeldBuildAtOnce(t *testing.T) {
+	rescan = time.Hour
+	t.Cleanup(func() { rescan = time.Second })
+	h := newHarness(t, map[string]string{"a": "name: a\nstages:\n  s: {run: 'true'}\n"})
+	ctx := context.Background()
+	if _, err := h.d.SetQuiet(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	b := &store.Build{Job: "a", Status: store.Queued, Trigger: "api", StartedBy: "test", ConfigHash: h.d.Snapshot().Hash}
+	if err := h.st.CreateBuild(ctx, b); err != nil {
+		t.Fatal(err)
+	}
+	h.d.schedule(ctx)
+	if got, _ := h.st.Build(ctx, b.ID); got.Status != store.Queued {
+		t.Fatalf("#%d is %v while quiet", got.Number, got.Status)
+	}
+	if _, err := h.d.SetQuiet(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.wait(t, b.ID); got.Status != store.Success {
+		t.Fatalf("#%d ended %v", got.Number, got.Status)
+	}
+}
+
+func TestQuietStillEndsAQueuedBuildWhoseJobIsGone(t *testing.T) {
+	block, open := gated(t)
+	defer open()
+	h := newHarness(t, map[string]string{"a": "name: a\nstages:\n  s: {run: '" + block + "'}\n"})
+	ctx := context.Background()
+	first := h.trigger(t, "a")
+	h.untilRunning(t, first.ID)
+	second := h.trigger(t, "a")
+	if _, err := h.d.SetQuiet(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	h.d.SetSnapshot(&config.Snapshot{Jobs: map[string]*config.Job{}})
+	h.d.schedule(ctx)
+	if b, _ := h.st.Build(ctx, second.ID); b.Status != store.Failed {
+		t.Fatalf("#%d is %v, want failed: quiet holds only builds that may start", b.Number, b.Status)
+	}
 }
 
 func TestACronFireRefusedDuringQuietRunsOnceWhenItEnds(t *testing.T) {

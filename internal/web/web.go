@@ -251,7 +251,7 @@ type page struct {
 	Version   string
 	Theme     string
 	Banner    string
-	Quiet     bool
+	Quiet     time.Time
 	SelfCheck *storage.Check
 	Upgrade   *upgradeView
 	Error     string
@@ -320,7 +320,9 @@ func (s *Site) notices(p *page) {
 	if msg := s.api.Service().ReloadError(p.User); msg != "" {
 		p.Banner = msg
 	}
-	p.Quiet = p.User != nil && s.api.Service().Quieting()
+	if p.User != nil {
+		p.Quiet = s.api.Service().QuietSince()
+	}
 	if p.User != nil && p.User.Admin {
 		p.SelfCheck = s.api.Service().SelfCheckFailed()
 	}

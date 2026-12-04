@@ -8,7 +8,8 @@ properties:
     type: boolean
     default: true
     description: |
-      Wait, in quiet mode, until no build runs or waits, and restart then.
+      Wait, in quiet mode, until no build runs, and restart then; queued
+      builds stay queued through it.
       Without it the builds that run end as `lost`, and `confirm_lost` is needed.
   confirm_lost:
     type: boolean

@@ -76,6 +76,33 @@ func TestTheQueueSaysWhatRunsAndWhyEachQueuedBuildWaits(t *testing.T) {
 	h.queueUntil(t, "nothing is left", func(q *Queue) bool { return len(q.Running)+len(q.Queued) == 0 })
 }
 
+func TestEveryQueuedBuildWaitsForQuietToEnd(t *testing.T) {
+	block, open := gated(t)
+	defer open()
+	h := newHarness(t, map[string]string{
+		"a": "name: a\nstages:\n  s: {run: '" + block + "'}\n",
+		"b": "name: b\nstages:\n  s: {run: 'true'}\n",
+	})
+	ctx := context.Background()
+	first := h.trigger(t, "a")
+	h.untilRunning(t, first.ID)
+	behind, free := h.trigger(t, "a"), h.trigger(t, "b")
+	if _, err := h.d.SetQuiet(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	q, err := h.d.Queue(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	why := map[int64]WaitReason{}
+	for _, w := range q.Queued {
+		why[w.Build.ID] = w.Waiting
+	}
+	if why[behind.ID] != WaitQuiet || why[free.ID] != WaitQuiet {
+		t.Fatalf("waits %v, want both to wait for quiet, which no other reason outlasts", why)
+	}
+}
+
 func changed(t *testing.T, what string, ch <-chan struct{}) {
 	t.Helper()
 	select {

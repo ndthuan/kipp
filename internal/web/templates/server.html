@@ -98,7 +98,7 @@
 </form>
 
 <h2>Restart</h2>
-{{with .Quiet}}{{if .On}}<p class="sub">Quiet since {{clock .Since}}: no build starts, and a trigger is refused with a message. {{.Counts}}{{if and (not .Running) (not .Queued)}}: nothing is left, so kipp may be restarted{{end}}.</p>
+{{with .Quiet}}{{if .On}}<p class="sub">Quiet since {{clock .Since}}: no build starts, a queued one included, and a trigger is refused with a message. {{.Counts}}{{if not .Running}}: nothing runs, so kipp may be restarted{{if .Queued}}; the queued builds start after it{{end}}{{end}}.</p>
 {{with .Hint}}<div id="holding" class="panel stack">
 <p>{{.}}.</p>
 <form method="post" action="/admin/server/quiet/rerun">
@@ -112,7 +112,7 @@
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
 <button class="action">Take builds again</button>
 </form>
-{{else}}<p class="sub">Before a restart, make kipp quiet: it starts no build, the running and queued ones end by themselves, and a trigger is refused with a message. <code>up.sh --restart --safe</code> does this and restarts when nothing is left.</p>
+{{else}}<p class="sub">Before a restart, make kipp quiet: it starts no build, a queued one included, the running ones end by themselves, and a trigger is refused with a message. The queued builds start when quiet ends or after the restart. <code>up.sh --restart --safe</code> does this and restarts when nothing is left.</p>
 <form method="post" action="/admin/server/quiet">
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
 <button class="action">Make kipp quiet</button>

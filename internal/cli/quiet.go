@@ -28,10 +28,13 @@ type quietBuild struct {
 	Number int    `json:"number"`
 }
 
-func (q quietState) text() string {
+func (q quietState) text(zone *time.Location) string {
 	state := "off"
 	if q.Quiet {
 		state = "on"
+		if since, err := time.Parse(time.RFC3339Nano, q.Since); err == nil {
+			state += " since " + since.In(zone).Format("2006-01-02 15:04:05 MST")
+		}
 	}
 	s := fmt.Sprintf("quiet %s: %d running, %d queued", state, q.Running, q.Queued)
 	if q.Rerun > 0 {
@@ -86,7 +89,7 @@ func cmdQuiet(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail(stderr, "quiet", err)
 	}
-	say(stdout, "%s", q.text())
+	say(stdout, "%s", q.text(time.Local))
 	return 0
 }
 
@@ -111,7 +114,7 @@ func waitIdle(c *client, q quietState, timeout time.Duration, stdout io.Writer) 
 	deadline := time.Now().Add(timeout)
 	last := ""
 	for !q.Idle {
-		if text := q.text(); text != last {
+		if text := q.text(time.Local); text != last {
 			say(stdout, "%s", text)
 			last = text
 		}

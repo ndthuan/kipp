@@ -143,6 +143,16 @@ func allPassedBut(changed map[string]string) map[string]string {
 	return m
 }
 
+func TestADryRunSaysQueuedBuildsWaitThroughTheRestart(t *testing.T) {
+	r := newDryRig(t, dryBinary{}, nil)
+	r.f.SetBusy(1)
+	r.f.SetQueued(2)
+	d := r.dryRun(t, "")
+	if s := step(t, d, engine.CheckBuilds); s.Detail != "1 running and 2 queued: a safe restart waits for the running ones in quiet mode first; the queued ones start after it" {
+		t.Fatalf("%+v", s)
+	}
+}
+
 func TestADryRunPassesEveryStepAndHasTheNewBinaryCheckTheJobsAndMigrateACopy(t *testing.T) {
 	r := newDryRig(t, dryBinary{}, nil)
 	r.f.SetBusy(2)

@@ -73,12 +73,17 @@ A restart ends every running build as `lost`. To restart when nothing
 runs, make the server quiet first:
 
 ```sh
-kipp quiet on --wait --timeout 2h   # refuse new builds, wait until none runs or waits
+kipp quiet on --wait --timeout 2h   # start no build, refuse new ones, wait until none runs
 # ...restart the server...
 kipp quiet status                   # quiet off: 0 running, 0 queued
 ```
 
-While quiet, no build starts and every new trigger is refused with
+`kipp quiet status` says since when the server is quiet, in the machine's
+time zone (`quiet on since 2026-12-04 11:46:02 ICT: 1 running, 2 queued`),
+and every page says so in its banner.
+
+While quiet, no build starts, a queued one included, and every new
+trigger is refused with
 `kipp is quiet: restarting once running builds end`: the API, a Build
 button, `kipp run`, a cron fire, a scan and an `after` trigger. A person or a
 schedule can try again, and a scan reads nothing (the next one finds the
@@ -93,9 +98,12 @@ whether GitHub sends it again while quiet, after the restart or by Redeliver.
 One stored for longer than a quiet lasts (more than two hours and ten
 minutes) is handled all the same and logged with its age. The log says
 `delivery kept while quiet` and `delivery replayed after quiet` for each. A
-delivery with a bad signature is refused as always. A build that was
-already queued is accepted work and still runs, and a running one ends by
-itself. A cron fire that was refused is kept in the database and runs once,
+delivery with a bad signature is refused as always. A running build ends
+by itself, its later stages included. A build that was already queued is
+accepted work and is held: it stays queued, the Queue page says it is held
+while kipp is quiet (`waiting` is `quiet` in the API), and it starts when
+quiet ends or, past a restart, at the next start, since a queued build
+outlives a restart. Quiet waits for the running builds alone. A cron fire that was refused is kept in the database and runs once,
 for its job, however many fires were refused: when quiet ends or, past a
 restart, at the next start, before the kept webhooks. The job's catch-up is
 one build of trigger `cron`, run at that moment and not at the time it was
@@ -112,7 +120,7 @@ A kipp that predates this still answers 503 to a webhook that arrives while
 it is quiet, so the restart that upgrades to this version may still lose one.
 
 Quiet is held in memory only, so a restart ends it. `--wait` returns
-once nothing runs or waits; at `--timeout` (default 2 hours) it turns
+once no build runs, however many are queued; at `--timeout` (default 2 hours) it turns
 quiet off again and exits 1, so a restart that waited too long never
 leaves the server refusing builds.
 
@@ -121,7 +129,7 @@ leaves the server refusing builds.
 A job that runs and waits for another build (a flow that polls for a pull
 request's check, a deploy that waits for a gate) can hold a safe restart
 for ever: the build it waits for is held back by quiet (its webhook is kept
-until quiet ends), so it never ends, and quiet never gets idle. Mark such a
+until quiet ends, or it waits in the queue), so it never ends, and quiet never gets idle. Mark such a
 job in its file:
 
 ```yaml
@@ -143,14 +151,14 @@ nothing. A build of a job without the key is always waited for: kipp never
 stops a deploy halfway on a guess. A compact (which restarts nothing)
 waits for these builds as for any other.
 
-When quiet has waited 10 minutes, nothing is queued, and every build still
-running had started before quiet began, kipp says what may hold it:
+When quiet has waited 10 minutes and builds still run, kipp says what may
+hold it:
 `Only flow #3 still runs; it may be waiting on something quiet holds back`.
 `kipp quiet status`, `quiet on --wait` and `GET /api/v1/admin/quiet`
 (`holding`, `hint`) say it, and the Server page offers **Run flow #3 again
 after the restart, and restart now**, which asks first, then does the above
 for the builds named, once and in the audit (`quiet.rerun`, then
-`restart`), and restarts kipp, but only when nothing else runs or waits;
+`restart`), and restarts kipp, but only when nothing else runs;
 the page also shows the line that makes it permanent. From the command
 line it is `kipp quiet rerun <job> <number> [--restart]`. A choice holds for
 the quiet it was made in: turning quiet off forgets it.
@@ -158,7 +166,7 @@ the quiet it was made in: turning quiet off forgets it.
 The same is `POST /api/v1/admin/quiet` (on), `DELETE /api/v1/admin/quiet`
 (off) and `GET /api/v1/admin/quiet`, which answer `quiet`, `since`,
 `running`, `queued`, `rerun` (the builds that will run again after the
-restart, not in `running`), `idle` (true when nothing runs or waits),
+restart, not in `running`), `idle` (true when no build runs; queued ones do not count),
 `holding` and `hint`; `POST /api/v1/admin/quiet/rerun` with
 `{"builds": [{"job": "flow", "number": 3}], "restart": true}` chooses
 builds to run again. An admin's token or session only, and each change is
@@ -302,8 +310,9 @@ does not give them back to the disk. A compact (`VACUUM`) rewrites the
 file without them. Start one with **Compact database** on the Housekeeping
 page, `kipp db compact` or `POST /api/v1/admin/storage/compact`. It:
 
-1. turns quiet on, unless it is on already, and waits for the running and
-   queued builds to end, as a safe restart does, for up to 2 hours;
+1. turns quiet on, unless it is on already, and waits for the running
+   builds to end, as a safe restart does, for up to 2 hours (the queued
+   ones wait for quiet to end);
 2. checks the disk has room: two copies of the database in use when the
    temporary directory is on the same disk as the data directory, else
    one on each;

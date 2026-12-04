@@ -222,16 +222,18 @@ and none answers a password, a token, a hash or a secret's value.
   `last_restored_at`.
 - `GET /api/v1/admin/audit`: the audit, newest first, paged: `id`, `at`,
   `actor` (a user's name, `cli` or `kipp`), `action`, `target`, `detail`.
-- `GET /api/v1/admin/quiet`: `quiet`, `since`, `running`, `queued`,
-  `rerun` (the running builds the restart stops and runs again after the
-  start, not in `running`), `idle`, `holding` (once quiet has waited 10
+- `GET /api/v1/admin/quiet`: `quiet`, `since`, `running`, `queued`
+  (held while quiet: none starts until quiet ends or the server has
+  restarted), `rerun` (the running builds the restart stops and runs again
+  after the start, not in `running`), `idle` (true when no build runs; the
+  queued ones do not count), `holding` (once quiet has waited 10
   minutes, the builds that may hold it, as `job` and `number`) and `hint`
   (the sentence that says so, empty without one).
 - `POST /api/v1/admin/quiet/rerun`: `{"builds": [{"job", "number"}],
   "restart"}` has the restart stop those running builds and run them again
   after the start, each a row of the audit (`quiet.rerun`); with
   `"restart": true` the server restarts now, and answers 409 without
-  restarting while any other build runs or waits. 409 too when the server
+  restarting while any other build runs. 409 too when the server
   is not quiet or a build does not run. The answer is the quiet as above.
 
 ## Changing jobs
@@ -325,10 +327,11 @@ Each start or cancel is a row of the audit (`upgrade`, `upgrade.rollback`,
 
 The body of a `POST` is optional; none is a safe restart with the default
 wait. Its keys are `safe_restart` (default true: quiet mode, wait until no
-build runs or waits, then restart), `confirm_lost` (needed when
-`safe_restart` is false: the builds that run end as `lost`), `version`
-(must be the latest release; an upgrade only) and `wait_timeout` (a
-duration such as `90m`, default `2h`). Any other key is a 400.
+build runs, then restart; queued builds stay queued through it),
+`confirm_lost` (needed when `safe_restart` is false: the builds that run
+end as `lost`, the queued ones stay queued), `version` (must be the latest
+release; an upgrade only) and `wait_timeout` (a duration such as `90m`,
+default `2h`). Any other key is a 400.
 
 The status, from `GET` and every `POST`, has:
 

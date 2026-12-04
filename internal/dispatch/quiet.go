@@ -39,6 +39,14 @@ func (d *Dispatcher) Quiet() bool {
 	return !d.quiet.IsZero()
 }
 
+// QuietSince is when quiet was turned on, zero when the server is not
+// quiet.
+func (d *Dispatcher) QuietSince() time.Time {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.quiet
+}
+
 func (d *Dispatcher) refusedQuiet() bool {
 	return d.Quiet()
 }
@@ -103,7 +111,7 @@ func (d *Dispatcher) SetQuiet(ctx context.Context, on bool) (QuietState, error) 
 	switch {
 	case on && !was:
 		d.quiet = time.Now()
-		d.log.Info("quiet: no build starts until quiet is turned off or the server restarts")
+		d.log.Info("quiet: no build starts, queued ones included, until quiet is turned off or the server restarts")
 	case !on && was:
 		d.quiet = time.Time{}
 		d.chosen = nil
@@ -111,7 +119,7 @@ func (d *Dispatcher) SetQuiet(ctx context.Context, on bool) (QuietState, error) 
 		d.log.Info("quiet ends")
 	}
 	d.mu.Unlock()
-	d.changed()
+	d.kick()
 	if !on && was {
 		d.TriggerKeptCrons(ctx)
 		d.TriggerKeptAfters(ctx)
@@ -167,7 +175,6 @@ func (d *Dispatcher) QuietState(ctx context.Context) (QuietState, error) {
 	d.mu.Lock()
 	st := QuietState{On: !d.quiet.IsZero(), Since: d.quiet}
 	var left []BuildRef
-	startedSince := false
 	for id, r := range d.running {
 		if st.On && d.rerunsLocked(id, r) {
 			st.Rerun++
@@ -175,23 +182,26 @@ func (d *Dispatcher) QuietState(ctx context.Context) (QuietState, error) {
 		}
 		st.Running++
 		left = append(left, BuildRef{ID: id, Job: r.build.Job, Number: r.build.Number})
-		if r.left.After(st.Since) {
-			startedSince = true
-		}
 	}
 	now := d.now()
 	d.mu.Unlock()
 	queued, err := d.st.BuildsWithStatus(ctx, store.Queued)
 	st.Queued = len(queued)
-	if st.On && st.Queued == 0 && !startedSince && now.Sub(st.Since) >= HoldingAfter {
+	if st.On && now.Sub(st.Since) >= HoldingAfter {
 		slices.SortFunc(left, func(a, b BuildRef) int { return cmp.Compare(a.ID, b.ID) })
 		st.Holding = left
 	}
 	return st, err
 }
 
-// Counts says what quiet still waits for: "N running, M queued", and how
-// many will run again after the restart when there are any.
+// Idle reports whether quiet waits for nothing more: no build runs but
+// those the restart runs again. Queued builds do not count, since none
+// starts while quiet and they stay queued through a restart.
+func (q QuietState) Idle() bool { return q.Running == 0 }
+
+// Counts says what runs and what waits: "N running, M queued", and how
+// many will run again after the restart when there are any. Quiet waits
+// for the running builds alone.
 func (q QuietState) Counts() string {
 	s := fmt.Sprintf("%d running, %d queued", q.Running, q.Queued)
 	if q.Rerun > 0 {

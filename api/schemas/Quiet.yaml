@@ -14,7 +14,9 @@ properties:
       in rerun.
   queued:
     type: integer
-    description: Builds waiting to start.
+    description: |
+      Builds waiting to start. While quiet none starts: they wait for
+      quiet to end or for the restart, through which they stay queued.
   rerun:
     type: integer
     description: |
@@ -24,13 +26,15 @@ properties:
       0 when quiet is off.
   idle:
     type: boolean
-    description: True when nothing runs or waits, so the server may be restarted.
+    description: |
+      True when no build runs, so the server may be restarted. Queued
+      builds do not count: none starts while quiet, and they stay queued
+      through a restart.
   holding:
     type: array
     description: |
-      Once quiet has waited 10 minutes with nothing queued, the builds
-      still running that started before it: one may be waiting on
-      something quiet holds back. Empty in any other case.
+      Once quiet has waited 10 minutes, the builds still running: one may
+      be waiting on something quiet holds back. Empty in any other case.
     items:
       $ref: BuildName.yaml
   hint:

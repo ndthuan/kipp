@@ -32,7 +32,7 @@ type compactState struct {
 func (c compactState) text() string {
 	switch c.State {
 	case "waiting":
-		return fmt.Sprintf("quiet, waiting for the builds to end: %d running, %d queued", c.Running, c.Queued)
+		return fmt.Sprintf("quiet, waiting for the running builds to end: %d running, %d queued", c.Running, c.Queued)
 	case "compacting":
 		return "compacting the database"
 	}

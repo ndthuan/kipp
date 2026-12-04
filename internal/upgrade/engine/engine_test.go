@@ -127,6 +127,17 @@ func TestASafeUpgradeGoesThroughTheStepsWithQuietOnWhileItWaitsAndHandsOver(t *t
 	}
 }
 
+func TestASafeUpgradeWaitsForRunningBuildsAloneSinceQueuedOnesOutliveTheRestart(t *testing.T) {
+	r := newRig(t, et.NewRelease(t, et.GoodBinary(et.Newer)), nil)
+	r.f.SetQueued(3)
+	start(t, r, engine.Request{Safe: true})
+	in := r.settle(t)
+	if in.Status.State != state.StateSwitching {
+		t.Fatalf("%+v, want it to switch with only queued builds", in.Status)
+	}
+	checkHandedOver(t, r, in)
+}
+
 func checkHandedOver(t *testing.T, r *rig, in engine.Info) {
 	t.Helper()
 	p, err := state.ReadPending(r.data)

@@ -34,7 +34,7 @@ func TestASafeRestartStopsAJobThatWaitsOnAKeptWebhookAndRunsItAgainBeforeTheWebh
 
 	code, out, _ := s.kipp("quiet", "on", "--wait", "--timeout", "30s")
 	eq(t, "the wait", code, 0)
-	eq(t, "what it says", out, "quiet on: 0 running, 0 queued, 1 will run again after the restart\n")
+	matches(t, "what it says", out, `^quiet on since .+: 0 running, 0 queued, 1 will run again after the restart\n$`)
 
 	payload := `{"ref":"refs/heads/main","after":"` + strings.Repeat("ab", 20) + `","repository":{"full_name":"example/app"}}`
 	mac := hmac.New(sha256.New, []byte("the hook's secret"))

@@ -374,29 +374,23 @@ func TestTheHintNamesTheBuildsHoldingQuietFromTenMinutesOnAndNotBefore(t *testin
 	}
 }
 
-func TestTheHintStaysSilentWhileABuildIsQueuedOrStartedDuringQuiet(t *testing.T) {
+func TestTheHintNamesTheRunningBuildWhileBuildsQuietHoldsAreQueued(t *testing.T) {
 	block, open := gated(t)
 	defer open()
 	h := newHarness(t, map[string]string{"flow": "name: flow\nstages:\n  s: {run: '" + block + "'}\n"})
 	ctx := context.Background()
 	first := h.trigger(t, "flow")
 	h.untilStage(t, first.ID, "s", store.StageRunning)
-	second := h.trigger(t, "flow")
+	h.trigger(t, "flow")
 	st, err := h.d.SetQuiet(ctx, true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	since := st.Since
 	h.d.now = func() time.Time { return since.Add(time.Hour) }
-	if st, _ := h.d.QuietState(ctx); len(st.Holding) != 0 || st.Queued != 1 {
-		t.Fatalf("a hint while a build is queued: %+v", st)
-	}
-	if err := h.d.Cancel(ctx, first.ID, "test"); err != nil {
-		t.Fatal(err)
-	}
-	h.untilRunning(t, second.ID)
-	if st, _ := h.d.QuietState(ctx); len(st.Holding) != 0 || st.Running != 1 {
-		t.Fatalf("a hint for a build that started during quiet: %+v", st)
+	st, _ = h.d.QuietState(ctx)
+	if st.Queued != 1 || len(st.Holding) != 1 || st.Holding[0].ID != first.ID {
+		t.Fatalf("%+v, want the running build named while the queued one waits for quiet to end", st)
 	}
 }
 

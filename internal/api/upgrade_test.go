@@ -101,10 +101,9 @@ func TestAnUpgradeWithoutASafeRestartAsksToConfirmTheBuildsLost(t *testing.T) {
 	e := newEnv(t)
 	f, _ := e.withUpgrades(t, nil)
 	f.SetBusy(2)
+	f.SetQueued(3)
 	d, _ := e.asProblem(t, 400, "bad_input", e.admin, "POST", "/api/v1/admin/upgrade", `{"safe_restart":false}`)
-	for _, want := range []string{"2 running builds", "lost", "confirm_lost"} {
-		contains(t, d.Detail, want)
-	}
+	eq(t, "detail", d.Detail, "without a safe restart 2 running builds end as lost, and the 3 queued ones stay queued; confirm with confirm_lost (--yes)")
 	e.asProblem(t, 400, "bad_input", e.admin, "POST", "/api/v1/admin/upgrade", `{"version":"v9.9.9"}`)
 	e.asProblem(t, 400, "bad_input", e.admin, "POST", "/api/v1/admin/upgrade", `{"wait_timeout":"soon"}`)
 	e.asProblem(t, 400, "bad_input", e.admin, "POST", "/api/v1/admin/upgrade", `{"surprise":1}`)

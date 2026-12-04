@@ -635,7 +635,7 @@ func (d *Dispatcher) reserve(ctx context.Context, b *store.Build, job *config.Jo
 }
 
 func (d *Dispatcher) mayStartLocked(b *store.Build, job *config.Job) bool {
-	if d.stopping {
+	if d.stopping || !d.quiet.IsZero() {
 		return false
 	}
 	if job.Concurrency != config.Parallel {

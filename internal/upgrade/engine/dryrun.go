@@ -238,11 +238,11 @@ func (e *Engine) dryBuilds(ctx context.Context, d *dryRun) {
 		return
 	}
 	d.r.Running, d.r.Queued = c.Running, c.Queued
-	if c.Running+c.Queued == 0 {
-		d.add(CheckBuilds, Passed, "no build runs or waits, so a safe restart would not wait")
+	if c.Running == 0 {
+		d.add(CheckBuilds, Passed, "no build runs, so a safe restart would not wait; %d queued start after it", c.Queued)
 		return
 	}
-	d.add(CheckBuilds, Passed, "%d running and %d queued: a safe restart waits for them in quiet mode first", c.Running, c.Queued)
+	d.add(CheckBuilds, Passed, "%d running and %d queued: a safe restart waits for the running ones in quiet mode first; the queued ones start after it", c.Running, c.Queued)
 }
 
 func runNew(ctx context.Context, timeout time.Duration, bin string, args ...string) (string, error) {

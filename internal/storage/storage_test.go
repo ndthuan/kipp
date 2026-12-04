@@ -26,11 +26,12 @@ func must(t *testing.T, err error) {
 }
 
 type fakeQuiet struct {
-	mu    sync.Mutex
-	quiet bool
-	busy  int
-	log   []string
-	fail  error
+	mu     sync.Mutex
+	quiet  bool
+	busy   int
+	queued int
+	log    []string
+	fail   error
 }
 
 func (q *fakeQuiet) set(_ context.Context, on bool) (Counts, error) {
@@ -38,7 +39,7 @@ func (q *fakeQuiet) set(_ context.Context, on bool) (Counts, error) {
 	defer q.mu.Unlock()
 	q.quiet = on
 	q.log = append(q.log, fmt.Sprintf("quiet %v", on))
-	return Counts{Quiet: q.quiet, Running: q.busy}, nil
+	return Counts{Quiet: q.quiet, Running: q.busy, Queued: q.queued}, nil
 }
 
 func (q *fakeQuiet) counts(context.Context) (Counts, error) {
@@ -47,7 +48,7 @@ func (q *fakeQuiet) counts(context.Context) (Counts, error) {
 	if q.fail != nil {
 		return Counts{}, q.fail
 	}
-	c := Counts{Quiet: q.quiet, Running: q.busy}
+	c := Counts{Quiet: q.quiet, Running: q.busy, Queued: q.queued}
 	if q.busy > 0 {
 		q.busy--
 	}
@@ -323,6 +324,16 @@ func TestAFileKippDidNotMakeIsNamedAndOneItMadeIsNot(t *testing.T) {
 	r.Parts = []Part{{Kind: PartLogs, Name: "logs/", Bytes: 9999, Made: true}, {Kind: PartOther, Name: "copy.sqlite", Bytes: 5}}
 	if got := Recommend(r); len(got) != 1 || got[0].Kind != RecommendStray || got[0].Target != "copy.sqlite" {
 		t.Fatalf("%+v", got)
+	}
+}
+
+func TestACompactDoesNotWaitForQueuedBuildsSinceNoneStartsWhileQuiet(t *testing.T) {
+	h := newHarness(t, "a")
+	h.quiet.queued = 1 << 30
+	c, err := h.svc.StartCompact(ctx, "admin")
+	must(t, err)
+	if c.State != CompactDone || c.Error != "" {
+		t.Fatalf("%+v", c)
 	}
 }
 

@@ -363,7 +363,7 @@ func (e *Engine) ready(ctx context.Context, req Request, latest string) error {
 	if err != nil {
 		return err
 	}
-	return badRequest("without a safe restart %d running builds and %d queued ones end as lost; confirm with confirm_lost (--yes)", c.Running, c.Queued)
+	return badRequest("without a safe restart %d running builds end as lost, and the %d queued ones stay queued; confirm with confirm_lost (--yes)", c.Running, c.Queued)
 }
 
 func orNone(v string) string {

@@ -4733,17 +4733,21 @@ components:
           type: string
         holding:
           description: |
-            Once quiet has waited 10 minutes with nothing queued, the builds
-            still running that started before it: one may be waiting on
-            something quiet holds back. Empty in any other case.
+            Once quiet has waited 10 minutes, the builds still running: one may
+            be waiting on something quiet holds back. Empty in any other case.
           items:
             $ref: "#/components/schemas/BuildName"
           type: array
         idle:
-          description: True when nothing runs or waits, so the server may be restarted.
+          description: |
+            True when no build runs, so the server may be restarted. Queued
+            builds do not count: none starts while quiet, and they stay queued
+            through a restart.
           type: boolean
         queued:
-          description: Builds waiting to start.
+          description: |
+            Builds waiting to start. While quiet none starts: they wait for
+            quiet to end or for the restart, through which they stay queued.
           type: integer
         quiet:
           type: boolean
@@ -4783,7 +4787,7 @@ components:
         restart:
           description: |
             Restart the server now, once the builds are chosen. Refused (409),
-            with nothing restarted, while any other build runs or waits.
+            with nothing restarted, while any other build runs.
           type: boolean
       required:
         - builds
@@ -6173,7 +6177,8 @@ components:
         safe_restart:
           default: true
           description: |
-            Wait, in quiet mode, until no build runs or waits, and restart then.
+            Wait, in quiet mode, until no build runs, and restart then; queued
+            builds stay queued through it.
             Without it the builds that run end as `lost`, and `confirm_lost` is needed.
           type: boolean
         version:
@@ -6240,14 +6245,16 @@ components:
       type: object
     WaitReason:
       description: |
-        Why a queued build has not started: its job is gone or disabled, a build
-        of the same job is ahead of it, another build holds a lock, its prepare
+        Why a queued build has not started: its job is gone or disabled, the
+        server is quiet (quiet: no build starts until quiet ends or the server
+        has restarted), a build of the same job is ahead of it, another build holds a lock, its prepare
         waits for an executor of the built-in runner (executor), or nothing holds
         it back and the next pass starts it.
         Anyone but an admin is told only that it waits to start (start), since
         what holds it back may be a job they may not view.
       enum:
         - gone
+        - quiet
         - job
         - lock
         - executor

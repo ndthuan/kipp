@@ -650,7 +650,7 @@ type buildNameJSON struct {
 }
 
 func toQuietJSON(q dispatch.QuietState) quietJSON {
-	out := quietJSON{Quiet: q.On, Running: q.Running, Queued: q.Queued, Rerun: q.Rerun, Idle: q.Running+q.Queued == 0,
+	out := quietJSON{Quiet: q.On, Running: q.Running, Queued: q.Queued, Rerun: q.Rerun, Idle: q.Idle(),
 		Holding: []buildNameJSON{}, Hint: q.Hint()}
 	if q.On {
 		t := stampOf(q.Since)

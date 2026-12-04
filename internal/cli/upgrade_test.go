@@ -230,7 +230,7 @@ func TestASecondUpgradeIsRefusedAndACancelLeavesTheServerAsItWasWithQuietOff(t *
 	eventually(t, "the upgrade waits with quiet on", func() bool {
 		_, status, _ := s.kipp("upgrade", "status")
 		_, quiet, _ := s.kipp("quiet", "status")
-		return strings.Contains(status, "waiting") && strings.Contains(quiet, "quiet on: 1 running")
+		return strings.Contains(status, "waiting") && strings.Contains(quiet, "quiet on since ") && strings.Contains(quiet, ": 1 running")
 	})
 
 	code, _, errOut := s.kipp("upgrade")

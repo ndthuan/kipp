@@ -73,7 +73,7 @@
 {{else if .Latest}}<p class="notice" id="upgrade-banner" role="status">kipp {{.Latest}} is available. <a class="link" href="/admin/server#upgrade">See and upgrade</a> <button class="action action-quiet action-small" type="button" data-snooze="{{.Latest}}" hidden>Remind me later</button></p>
 {{end}}<p class="notice notice-warn" id="upgrade-live" role="status" hidden></p>
 </div>
-{{end}}{{if .Quiet}}<p class="notice notice-warn" role="status">kipp is quiet: it starts no build until it has restarted, and a trigger is refused. Running builds end by themselves.</p>
+{{end}}{{if not .Quiet.IsZero}}<p class="notice notice-warn" role="status">kipp is quiet since {{template "when" (when .Quiet)}}: no build starts, a queued one included, until quiet ends or kipp has restarted, and a trigger is refused. Running builds end by themselves.</p>
 {{end}}{{block "content" .}}{{end}}
 </main>
 <footer class="foot">kipp {{.Version}}</footer>
@@ -132,7 +132,7 @@
 {{define "loads"}}{{with .}} <span class="sub">{{range $i, $l := .}}{{if $i}} &middot; {{end}}{{loadText $l}}{{end}}</span>{{end}}{{end}}
 {{define "queue-cancel"}}<a class="action action-small cancel" href="{{buildPath .Build}}/cancel?next={{.Next}}" aria-label="Cancel {{.Build.Job}} #{{.Build.Number}}"><span class="cancel-word">Cancel...</span><svg class="icon cancel-x" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></a>{{end}}
 {{define "dots"}}<span class="dots"><span class="dots-newest" aria-hidden="true">newest</span>{{range $i, $b := .}}<a class="dot {{.Status}}{{if not $i}} newest{{end}}" href="{{buildPath .}}" title="#{{.Number}} {{.Status}}"><span class="sr-only">#{{.Number}} {{.Status}}{{if not $i}}, newest{{end}}</span></a>{{end}}</span>{{end}}
-{{define "waiting"}}{{$b := .Blocker}}{{if eq .Waiting "job"}}{{if not $b}}waiting for another build of this job{{else if eq $b.Status "queued"}}behind <a class="link" href="{{buildPath $b}}">#{{$b.Number}}</a> of this job{{else}}waiting for <a class="link" href="{{buildPath $b}}">#{{$b.Number}}</a> of this job to end{{end}}{{else if eq .Waiting "lock"}}waiting for lock <code>{{.Lock}}</code>, held by {{with $b}}<a class="link" href="{{buildPath .}}">{{.Job}} #{{.Number}}</a>{{else}}another build{{end}}{{else if eq .Waiting "executor"}}waiting for a free executor{{else if eq .Waiting "start"}}waiting to start{{else if eq .Waiting "gone"}}its job is gone from the job files or disabled, so it will not start{{else}}starting{{end}}{{end}}
+{{define "waiting"}}{{$b := .Blocker}}{{if eq .Waiting "job"}}{{if not $b}}waiting for another build of this job{{else if eq $b.Status "queued"}}behind <a class="link" href="{{buildPath $b}}">#{{$b.Number}}</a> of this job{{else}}waiting for <a class="link" href="{{buildPath $b}}">#{{$b.Number}}</a> of this job to end{{end}}{{else if eq .Waiting "lock"}}waiting for lock <code>{{.Lock}}</code>, held by {{with $b}}<a class="link" href="{{buildPath .}}">{{.Job}} #{{.Number}}</a>{{else}}another build{{end}}{{else if eq .Waiting "executor"}}waiting for a free executor{{else if eq .Waiting "start"}}waiting to start{{else if eq .Waiting "gone"}}its job is gone from the job files or disabled, so it will not start{{else if eq .Waiting "quiet"}}held while kipp is quiet; it starts when quiet ends or after the restart{{else}}starting{{end}}{{end}}
 {{define "tokens"}}{{if .Tokens}}<div class="scroll">
 <table>
 <thead><tr><th>Label</th><th>Made</th><th>Last used</th><th>Expires</th><th><span class="sr-only">Revoke</span></th></tr></thead>

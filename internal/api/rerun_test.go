@@ -49,6 +49,22 @@ func TestRunningBuildsAreChosenToRunAgainByAnAdminAloneAuditedAndARestartLosesNo
 	eq(t, "rerun", q["rerun"], any(float64(0)))
 }
 
+func TestQuietIsIdleWithOnlyQueuedBuildsAndRestartsWithThemQueued(t *testing.T) {
+	var restarts atomic.Int32
+	e := newEnv(t, func(a *API) { a.deps.Restart = func() { restarts.Add(1) } })
+	slow := e.started(t, "slow")
+	n := int(e.object(t, 200, e.admin, "GET", "/api/v1/builds/"+slow, "")["number"].(float64))
+	e.object(t, 200, e.admin, "POST", "/api/v1/admin/quiet", "")
+	must(t, e.st.CreateBuild(t.Context(), &store.Build{Job: "smoke", Status: store.Queued, Trigger: "api"}))
+	q := e.object(t, 200, e.admin, "GET", "/api/v1/admin/quiet", "")
+	eq(t, "queued", q["queued"], any(float64(1)))
+	eq(t, "idle while one runs", q["idle"], false)
+	q = e.object(t, 200, e.admin, "POST", "/api/v1/admin/quiet/rerun", fmt.Sprintf(`{"builds":[{"job":"slow","number":%d}],"restart":true}`, n))
+	eq(t, "queued", q["queued"], any(float64(1)))
+	eq(t, "idle with only a queued build", q["idle"], true)
+	eq(t, "restarts", restarts.Load(), int32(1))
+}
+
 func TestARestartIsRefusedWhenTheServerCannotRestartItself(t *testing.T) {
 	e := newEnv(t)
 	slow := e.started(t, "slow")
