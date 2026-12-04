@@ -20,6 +20,13 @@ A build is `queued`, then `running`, and ends as `success`, `unstable`,
 `failed`, `cancelled`, `timeout` or `lost`. A stage is `pending`, then
 `running`, and ends as `success`, `unstable`, `failed`, `skipped` or
 `cancelled`.
+A build leaves the queue as `running`, but it starts, and its time is
+counted, when its first stage is placed on a runner or given an executor;
+a stage starts when it is placed. A running stage that waits for a lock or
+for a runner has not started, and the page says `waiting` and what for. A
+build that placed no stage shows when it was queued and when it ended,
+with no start and no time taken. The job's `timeout` runs from when the
+build leaves the queue.
 A stage with `reuse` that found a green run of its tree ends `success`
 without running: no exit code, no time, and the page says
 `success, reused from <job> #<n>`

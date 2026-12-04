@@ -233,6 +233,7 @@ type BuildView struct {
 	Removed   bool
 	Waiting   map[string]string
 	LockWaits map[string]dispatch.StageLockWait
+	Timeout   time.Duration
 }
 
 func (s *Service) buildable(ctx context.Context, u *store.User, name string) error {
@@ -542,7 +543,7 @@ func (s *Service) Build(ctx context.Context, u *store.User, id int64) (*BuildVie
 		}
 	}
 	if job := s.deps.Dispatch.Snapshot().Jobs[b.Job]; job != nil {
-		v.Group, v.Removed = job.Group, false
+		v.Group, v.Removed, v.Timeout = job.Group, false, job.Timeout
 		if len(stages) == 0 && !b.Status.Terminal() {
 			v.Needs = job.Needs()
 		}

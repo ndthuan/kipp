@@ -175,7 +175,7 @@ func (d *Dispatcher) QuietState(ctx context.Context) (QuietState, error) {
 		}
 		st.Running++
 		left = append(left, BuildRef{ID: id, Job: r.build.Job, Number: r.build.Number})
-		if r.build.StartedAt == nil || r.build.StartedAt.After(st.Since) {
+		if r.left.After(st.Since) {
 			startedSince = true
 		}
 	}

@@ -74,6 +74,18 @@ Added:
 
 Changed:
 
+- A build and a stage start when a stage is placed, not when the build
+  leaves the queue: a stage's `started_at` is written when it is placed on
+  a runner or given an executor, and a build's at its first stage placed.
+  A stage that waits for a lock or to be placed keeps a null `started_at`
+  (it reads `running`), so its duration and the build's "took", the
+  queue-wait chart, the API's `started_at` and the MCP tools'
+  `duration_seconds` no longer count the wait. A build that placed no stage
+  (it failed in prepare, was cancelled or timed out while it waited) shows
+  "queued" and its end, with no "started" or "took"; one whose every stage
+  waits shows "queued" on the queue page and its own. The job's timeout
+  still runs from when the build leaves the queue. Builds made before keep
+  their stamps.
 - Every login gets the `Secure` cookies `__Host-kipp_session` and
   `__Host-kipp_device`. The cookies `kipp_local_session` and
   `kipp_local_device` that a browser on the server's own machine got over

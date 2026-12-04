@@ -92,7 +92,7 @@ func (d *Dispatcher) verdictBefore(ctx context.Context, b *store.Build, job *con
 
 func (d *Dispatcher) ranStages(ctx context.Context, id int64) bool {
 	stages, err := d.st.Stages(ctx, id)
-	return err == nil && slices.ContainsFunc(stages, func(s *store.Stage) bool { return s.StartedAt != nil })
+	return err == nil && slices.ContainsFunc(stages, (*store.Stage).Reached)
 }
 
 const verdictLookback = 50

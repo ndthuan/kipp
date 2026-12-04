@@ -138,6 +138,7 @@ type run struct {
 	settled   bool
 	stopped   bool
 	preparing bool
+	left      time.Time
 }
 
 func (r *run) stop(cause error) {
@@ -606,14 +607,13 @@ func (d *Dispatcher) start(ctx context.Context, b *store.Build, job *config.Job)
 	if r == nil {
 		return
 	}
-	now := time.Now()
-	if err := d.st.SetBuildStatus(ctx, b.ID, store.Running, now); err != nil {
+	if err := d.st.SetBuildStatus(ctx, b.ID, store.Running, r.left); err != nil {
 		d.log.Error("marking running", "build", b.ID, "err", err)
 		d.release(b.ID)
 		return
 	}
 	d.mu.Lock()
-	b.Status, b.StartedAt = store.Running, &now
+	b.Status = store.Running
 	d.mu.Unlock()
 	d.changed()
 	d.wg.Go(func() { d.runBuild(runCtx, r) })
@@ -629,7 +629,7 @@ func (d *Dispatcher) reserve(ctx context.Context, b *store.Build, job *config.Jo
 		d.locks[l] = lockHolder{build: b.ID}
 	}
 	runCtx, cancel := context.WithCancelCause(ctx)
-	r := &run{build: b, job: job, cancel: cancel, preparing: true}
+	r := &run{build: b, job: job, cancel: cancel, preparing: true, left: time.Now()}
 	d.running[b.ID] = r
 	return runCtx, r
 }

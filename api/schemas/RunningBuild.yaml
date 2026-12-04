@@ -17,6 +17,7 @@ properties:
     $ref: Timestamp.yaml
   started_at:
     $ref: NullableTimestamp.yaml
+    description: When its first stage was placed on a runner or given an executor, not when it left the queue. Null while every stage it reached waits for a lock or to be placed, and for a build that placed none (it failed in prepare, was cancelled or timed out while it waited, or reused every stage).
   stages:
     type: array
     items:

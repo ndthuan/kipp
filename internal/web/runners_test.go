@@ -229,8 +229,7 @@ func TestTheQueueShowsABuildWhoseEveryStageWaitsToBePlacedWithTheBuildsThatWait(
 	e := site(t)
 	r := runningBuilds(3)
 	r[1].Waiting = map[string]string{"s": "waiting for a runner with labels [mac]"}
-	started := time.Now().Add(-time.Hour)
-	r[1].Build.StartedAt = &started
+	r[1].Build.QueuedAt = time.Now().Add(-time.Hour)
 	r[2].Stages = []string{"s", "t"}
 	r[2].Waiting = map[string]string{"s": "waiting for a runner with labels [mac]"}
 	queued := api.QueuedView{Build: &store.Build{ID: 9, Job: "later", Number: 1, Status: store.Queued}, Waiting: dispatch.WaitExecutor}
@@ -238,7 +237,8 @@ func TestTheQueueShowsABuildWhoseEveryStageWaitsToBePlacedWithTheBuildsThatWait(
 	contains(t, body,
 		`<h2>Now <span class="sub">2 running &middot; 2 waiting</span> <span class="sub">built-in 2/8</span></h2>`,
 		`<span class="status queued">waiting</span><br><span class="sub">s: waiting for runner (label mac)</span>`,
-		`<span class="tl">started </span><time class="elapsed"`)
+		`<span class="tl">queued </span><time class="elapsed" datetime="`+r[1].Build.QueuedAt.UTC().Format(time.RFC3339)+`"`)
+	lacks(t, body, `<span class="tl">started </span>`)
 	if n := nowOf(&api.QueueView{Running: r, Queued: []api.QueuedView{queued}}); len(n.Running) != 2 || n.Waiting() != 2 {
 		t.Fatalf("badge counts %d running and %d waiting, want 2 and 2", len(n.Running), n.Waiting())
 	}
@@ -257,6 +257,18 @@ func TestTheQueueShowsABuildWhoseEveryStageWaitsToBePlacedWithTheBuildsThatWait(
 	body = renderQueue(t, e, &api.QueueView{Running: r[1:2], Executors: 8, Runners: loads(0, 8)})
 	contains(t, body, `<h2>Now <span class="sub">1 waiting</span> <span class="sub">built-in 0/8</span></h2>`)
 	lacks(t, body, "running</span>")
+}
+
+func TestTheQueueTimesARunningBuildFromItsFirstPlacedStageAndOneThatPlacedNoneFromItsQueueing(t *testing.T) {
+	e := site(t)
+	r := runningBuilds(2)
+	queued, started := time.Now().Add(-time.Hour), time.Now().Add(-time.Minute)
+	r[0].Build.QueuedAt, r[0].Build.StartedAt = queued, &started
+	r[1].Build.QueuedAt, r[1].Stages = queued, []string{}
+	body := renderQueue(t, e, &api.QueueView{Running: r})
+	contains(t, body,
+		`<span class="tl">running </span><time class="elapsed" datetime="`+started.UTC().Format(time.RFC3339)+`"`,
+		`<span class="tl">queued </span><time class="elapsed" datetime="`+queued.UTC().Format(time.RFC3339)+`"`)
 }
 
 func TestTheQueueSaysWhereAStageRunsAndWhatItWaitsForInFewWords(t *testing.T) {
@@ -278,7 +290,7 @@ func TestTheQueueSaysWhereAStageRunsAndWhatItWaitsForInFewWords(t *testing.T) {
 func waitingBuild() *api.BuildView {
 	started := time.Now().Add(-time.Minute)
 	return &api.BuildView{
-		Build:   &store.Build{ID: 1, Job: "site", Number: 21, Status: store.Running, Trigger: "api", StartedAt: &started},
+		Build:   &store.Build{ID: 1, Job: "site", Number: 21, Status: store.Running, Trigger: "api", QueuedAt: started.Add(-time.Minute), StartedAt: &started},
 		Stages:  []*store.Stage{{Name: "clone", Status: store.StageSuccess}, {Name: "run", Status: store.StageRunning}},
 		Needs:   map[string][]string{"clone": nil, "run": {"clone"}},
 		Waiting: map[string]string{"run": "waiting for a runner with labels [mac]"},
@@ -302,8 +314,19 @@ func TestABuildWhoseEveryRunningStageWaitsForAPlaceSaysWaitingAndWhatFor(t *test
 	contains(t, body,
 		`<span>#21</span> <span class="status waiting">waiting</span>`,
 		`<span class="status waiting">waiting</span><span class="sub">, waiting for runner (label mac)</span>`,
-		` run=waiting `)
-	lacks(t, body, `status running`)
+		` run=waiting `, `<span>queued <time class="when"`)
+	lacks(t, body, `status running`, `<span>started `, `<span>took `)
+}
+
+func TestABuildWhoseEveryStageWaitsToBePlacedIsQueuedNotStarted(t *testing.T) {
+	e := site(t)
+	v := waitingBuild()
+	v.Build.StartedAt, v.Build.QueuedAt = nil, time.Now().Add(-time.Hour)
+	v.Stages = v.Stages[1:]
+	v.Stages = append(v.Stages, &store.Stage{Name: "clone", Status: store.StagePending})
+	body := renderBuild(t, e, v)
+	contains(t, body, `<span class="status waiting">waiting</span>`, `<span>queued <time class="when"`)
+	lacks(t, body, `<span>started `, `<span>took `, `<span>waited `)
 }
 
 func TestABuildThatRunsAStageWhileAnotherWaitsSaysRunning(t *testing.T) {
@@ -312,7 +335,7 @@ func TestABuildThatRunsAStageWhileAnotherWaitsSaysRunning(t *testing.T) {
 	v.Stages = append(v.Stages, &store.Stage{Name: "lint", Status: store.StageRunning})
 	v.Needs["lint"] = []string{"clone"}
 	body := renderBuild(t, e, v)
-	contains(t, body, `<span>#21</span> <span class="status running">running</span>`, `<span class="status waiting">waiting</span>`)
+	contains(t, body, `<span>#21</span> <span class="status running">running</span>`, `<span class="status waiting">waiting</span>`, `<span>started <time class="when"`)
 }
 
 // The server's own executors are a runner like the others, listed apart:

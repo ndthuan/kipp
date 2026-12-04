@@ -59,8 +59,40 @@ func TestStatusTransitionsStampTimes(t *testing.T) {
 	must(t, s.SetBuildStatus(ctx, b.ID, Success, t1.Add(time.Minute)))
 	got, err := s.Build(ctx, b.ID)
 	must(t, err)
-	if got.Status != Success || got.StartedAt == nil || !got.StartedAt.Equal(t1) || got.FinishedAt == nil || got.Params["TIER"] != "full" {
-		t.Fatalf("%+v", got)
+	if got.Status != Success || got.StartedAt != nil || got.FinishedAt == nil || got.Params["TIER"] != "full" {
+		t.Fatalf("leaving the queue is not starting, and only an end is stamped: %+v", got)
+	}
+}
+
+func TestABuildAndAStageStartWhenTheStageIsPlacedNotWhenTheyLeaveTheQueueOrWait(t *testing.T) {
+	s := open(t)
+	b := &Build{Job: "a", Status: Queued, Trigger: "cli"}
+	must(t, s.CreateBuild(ctx, b))
+	must(t, s.PutStages(ctx, b.ID, []string{"one", "two"}, nil))
+	t0 := time.Date(2026, 10, 10, 1, 0, 0, 0, time.UTC)
+	must(t, s.SetBuildStatus(ctx, b.ID, Running, t0))
+	must(t, s.SetStage(ctx, b.ID, "one", StageRunning, nil, t0.Add(time.Minute)))
+	must(t, s.SetStage(ctx, b.ID, "two", StageRunning, nil, t0.Add(time.Minute)))
+	stamps := func() (build *time.Time, one, two *time.Time) {
+		got, err := s.Build(ctx, b.ID)
+		must(t, err)
+		stages, err := s.Stages(ctx, b.ID)
+		must(t, err)
+		return got.StartedAt, stages[0].StartedAt, stages[1].StartedAt
+	}
+	if bs, one, two := stamps(); bs != nil || one != nil || two != nil {
+		t.Fatalf("a build whose stages wait to be placed has started: build %v, one %v, two %v", bs, one, two)
+	}
+	t1, t2 := t0.Add(5*time.Minute), t0.Add(9*time.Minute)
+	must(t, s.PlaceStage(ctx, b.ID, "two", t1))
+	must(t, s.PlaceStage(ctx, b.ID, "one", t2))
+	must(t, s.PlaceStage(ctx, b.ID, "two", t2))
+	bs, one, two := stamps()
+	if bs == nil || !bs.Equal(t1) || one == nil || !one.Equal(t2) || two == nil || !two.Equal(t1) {
+		t.Fatalf("want the build started at its first placement %v and each stage at its own first: build %v, one %v, two %v", t1, bs, one, two)
+	}
+	if err := s.PlaceStage(ctx, b.ID, "nope", t2); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("placing a stage the build does not have: %v", err)
 	}
 }
 

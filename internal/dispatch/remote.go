@@ -180,6 +180,7 @@ func (d *Dispatcher) startOn(ctx context.Context, b *store.Build, e *buildEnv, s
 	if err := d.st.SetStageRanOn(context.WithoutCancel(ctx), b.ID, s.Name, who.Name); err != nil {
 		d.log.Warn("recording where a stage runs", "build", b.ID, "stage", s.Name, "err", err)
 	}
+	d.placed(ctx, b, s.Name)
 	return proc, nil
 }
 

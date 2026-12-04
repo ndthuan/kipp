@@ -138,7 +138,9 @@ func (e *env) finishedAgo(t *testing.T, job string, st store.Status, ago time.Du
 	ctx := context.Background()
 	b := &store.Build{Job: job, Status: store.Running, Trigger: "cli", QueuedAt: time.Now().Add(-ago - 2*time.Minute)}
 	must(t, e.st.CreateBuild(ctx, b))
+	must(t, e.st.PutStages(ctx, b.ID, []string{"s"}, nil))
 	must(t, e.st.SetBuildStatus(ctx, b.ID, store.Running, time.Now().Add(-ago-time.Minute)))
+	must(t, e.st.PlaceStage(ctx, b.ID, "s", time.Now().Add(-ago-time.Minute)))
 	must(t, e.st.SetBuildStatus(ctx, b.ID, st, time.Now().Add(-ago)))
 }
 

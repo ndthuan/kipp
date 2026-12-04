@@ -90,13 +90,13 @@
 {{range .Running}}<tr>
 <td class="lead" data-label="Build"><a class="link" href="{{buildPath .Build}}">{{.Build.Job}} #{{.Build.Number}}</a></td>
 <td class="lead" data-label="Status"><span class="status running">running</span>{{with localStages .}} <span class="sub stages">{{if gt (len .) 1}}stages{{else}}stage{{end}}: {{join .}}</span>{{end}}{{range placeLines .}}<br><span class="sub">{{.}}</span>{{end}}</td>
-<td class="lead" data-label="For">{{template "since" (elapsed .Build.StartedAt "running")}}</td>
+<td class="lead" data-label="For">{{if .Build.StartedAt}}{{template "since" (elapsed .Build.StartedAt "running")}}{{else}}{{template "since" (elapsed .Build.QueuedAt "queued")}}{{end}}</td>
 <td class="lead" data-label="Cancel">{{if .CanCancel}}{{template "queue-cancel" (cancelOf .Build $.Next)}}{{end}}</td>
 </tr>
 {{end}}{{range .Placing}}<tr class="wait">
 <td class="lead" data-label="Build"><a class="link" href="{{buildPath .Build}}">{{.Build.Job}} #{{.Build.Number}}</a></td>
 <td class="lead" data-label="Status"><span class="status queued">waiting</span>{{range placeLines .}}<br><span class="sub">{{.}}</span>{{end}}</td>
-<td class="lead" data-label="For">{{template "since" (elapsed .Build.StartedAt "started")}}</td>
+<td class="lead" data-label="For">{{template "since" (elapsed .Build.QueuedAt "queued")}}</td>
 <td class="lead" data-label="Cancel">{{if .CanCancel}}{{template "queue-cancel" (cancelOf .Build $.Next)}}{{end}}</td>
 </tr>
 {{end}}{{range .Queued}}<tr class="wait">

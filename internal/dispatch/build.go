@@ -446,6 +446,9 @@ func (d *Dispatcher) runStage(ctx context.Context, b *store.Build, e *buildEnv, 
 		return outcome(store.StageCancelled)
 	}
 	defer free()
+	if !d.remote(s) {
+		d.placed(ctx, b, s.Name)
+	}
 	d.setStage(ctx, b, s.Name, store.StageRunning, nil)
 	status, code := d.execStage(ctx, b, e, s)
 	if status != store.StageSuccess {
@@ -700,6 +703,14 @@ func (d *Dispatcher) recordGroup(ctx context.Context, b *store.Build, name strin
 	if err := d.st.SetStageGroup(context.WithoutCancel(ctx), b.ID, name, g.Pgid, g.Born); err != nil {
 		d.log.Warn("recording a stage's process group", "build", b.ID, "stage", name, "pgid", g.Pgid, "err", err)
 	}
+}
+
+func (d *Dispatcher) placed(ctx context.Context, b *store.Build, name string) {
+	if err := d.st.PlaceStage(context.WithoutCancel(ctx), b.ID, name, d.now()); err != nil {
+		d.log.Error("recording that a stage was placed", "build", b.ID, "stage", name, "err", err)
+		return
+	}
+	d.changed()
 }
 
 func (d *Dispatcher) setStage(ctx context.Context, b *store.Build, name string, status store.StageStatus, exit *int) {

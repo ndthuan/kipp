@@ -389,15 +389,13 @@ func (s *Store) TalliesBetween(ctx context.Context, from, to time.Time) (map[str
 // ErrBuildEnded refuses a new status for a build that has ended.
 var ErrBuildEnded = errors.New("the build has ended")
 
-// SetBuildStatus moves a build on; Running stamps started_at, a terminal status finished_at.
-// A build that has ended keeps its status and its times: another status is
-// ErrBuildEnded, the same one again changes nothing.
+// SetBuildStatus moves a build on; a terminal status stamps finished_at.
+// Running stamps nothing: a build starts when its first stage is placed
+// (PlaceStage). A build that has ended keeps its status and its times:
+// another status is ErrBuildEnded, the same one again changes nothing.
 func (s *Store) SetBuildStatus(ctx context.Context, id int64, status Status, at time.Time) error {
 	col := ""
-	switch {
-	case status == Running:
-		col = `, started_at = ?`
-	case status.Terminal():
+	if status.Terminal() {
 		col = `, finished_at = ?`
 	}
 	args := []any{status}
@@ -520,18 +518,35 @@ func (s *Store) PutStages(ctx context.Context, buildID int64, names []string, ne
 	})
 }
 
-// SetStage moves a stage on; Running stamps started_at, anything else finished_at.
+// SetStage moves a stage on; anything but Running stamps finished_at.
+// Running stamps nothing: a running stage may still wait for a lock or to
+// be placed, and starts when it is placed (PlaceStage).
 func (s *Store) SetStage(ctx context.Context, buildID int64, name string, status StageStatus, exit *int, at time.Time) error {
-	col := `finished_at`
-	if status == StageRunning {
-		col = `started_at`
-	}
 	var code any
 	if exit != nil {
 		code = *exit
 	}
-	return requireChange(s.db.ExecContext(ctx, `UPDATE stages SET status = ?, exit_code = COALESCE(?, exit_code), `+col+` = ? WHERE build_id = ? AND name = ?`, status, code, ts(at), buildID, name))
+	if status == StageRunning {
+		return requireChange(s.db.ExecContext(ctx, `UPDATE stages SET status = ?, exit_code = COALESCE(?, exit_code) WHERE build_id = ? AND name = ?`, status, code, buildID, name))
+	}
+	return requireChange(s.db.ExecContext(ctx, `UPDATE stages SET status = ?, exit_code = COALESCE(?, exit_code), finished_at = ? WHERE build_id = ? AND name = ?`, status, code, ts(at), buildID, name))
 }
+
+// PlaceStage stamps a stage started at at, the moment it is placed on a
+// runner or has its executor, and its build at the first stage placed. A
+// stage placed again keeps its first stamp.
+func (s *Store) PlaceStage(ctx context.Context, buildID int64, name string, at time.Time) error {
+	return s.inTx(ctx, func(tx *sql.Tx) error {
+		if err := requireChange(tx.ExecContext(ctx, `UPDATE stages SET started_at = COALESCE(started_at, ?) WHERE build_id = ? AND name = ?`, ts(at), buildID, name)); err != nil {
+			return err
+		}
+		return requireChange(tx.ExecContext(ctx, `UPDATE builds SET started_at = COALESCE(started_at, ?) WHERE id = ?`, ts(at), buildID))
+	})
+}
+
+// Reached reports whether its build got as far as the stage: it was not
+// left pending or skipped, though it may never have been placed.
+func (st *Stage) Reached() bool { return st.Status != StagePending && st.Status != StageSkipped }
 
 // SetStageGroup records the process group a running stage was started in,
 // for the server that finds the stage still running after this one died.

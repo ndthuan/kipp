@@ -3026,6 +3026,7 @@ components:
           type: array
         started_at:
           $ref: "#/components/schemas/NullableTimestamp"
+          description: When its first stage was placed on a runner or given an executor, not when it left the queue. Null while every stage it reached waits for a lock or to be placed, and for a build that placed none (it failed in prepare, was cancelled or timed out while it waited, or reused every stage).
         started_by:
           type: string
         status:
@@ -3208,6 +3209,7 @@ components:
             - "null"
         started_at:
           $ref: "#/components/schemas/NullableTimestamp"
+          description: When its first stage was placed on a runner or given an executor, not when it left the queue. Null while every stage it reached waits for a lock or to be placed, and for a build that placed none (it failed in prepare, was cancelled or timed out while it waited, or reused every stage).
         started_by:
           type: string
         status:
@@ -5108,6 +5110,7 @@ components:
           type: array
         started_at:
           $ref: "#/components/schemas/NullableTimestamp"
+          description: When its first stage was placed on a runner or given an executor, not when it left the queue. Null while every stage it reached waits for a lock or to be placed, and for a build that placed none (it failed in prepare, was cancelled or timed out while it waited, or reused every stage).
         started_by:
           type: string
         trigger:
@@ -5443,6 +5446,7 @@ components:
           type: object
         started_at:
           $ref: "#/components/schemas/NullableTimestamp"
+          description: When the stage was placed on a runner or given an executor. Null while it waits for a lock or to be placed, and for a stage never placed; a running stage with no start is waiting.
         status:
           $ref: "#/components/schemas/StageStatus"
         tries:

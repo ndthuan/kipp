@@ -106,7 +106,10 @@ func redNotice(v *api.BuildView, logs []logView) *notice {
 	n := &notice{Class: "notice-warn"}
 	switch {
 	case b.Status == store.Timeout:
-		n.Text = "Timed out after " + took(b.StartedAt, b.FinishedAt)
+		n.Text = "Timed out"
+		if v.Timeout > 0 {
+			n.Text += " after " + short(v.Timeout)
+		}
 		if stage != "" {
 			n.Text += " in stage " + stage
 		}
@@ -116,7 +119,7 @@ func redNotice(v *api.BuildView, logs []logView) *notice {
 			n.Text += " during stage " + stage
 		}
 		n.Text += ": the runner stopped answering"
-	case !slices.ContainsFunc(v.Stages, func(st *store.Stage) bool { return st.StartedAt != nil }):
+	case !slices.ContainsFunc(v.Stages, (*store.Stage).Reached):
 		n.Class, n.Text, stage = "notice-error", "Failed before any stage ran", config.PrepareLog
 	default:
 		n.Class, n.Text = "notice-error", failedText(v.Stages, stage, len(names)-1)

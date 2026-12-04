@@ -16,6 +16,7 @@ properties:
     type: [integer, "null"]
   started_at:
     $ref: NullableTimestamp.yaml
+    description: When the stage was placed on a runner or given an executor. Null while it waits for a lock or to be placed, and for a stage never placed; a running stage with no start is waiting.
   finished_at:
     $ref: NullableTimestamp.yaml
   ran_on:

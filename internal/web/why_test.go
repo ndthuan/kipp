@@ -32,6 +32,7 @@ func (e *env) ended(t *testing.T, job string, status store.Status, stages ...sta
 	}
 	for _, s := range stages {
 		must(t, e.st.SetStage(ctx, b.ID, s.name, store.StageRunning, nil, at.Add(-time.Minute)))
+		must(t, e.st.PlaceStage(ctx, b.ID, s.name, at.Add(-time.Minute)))
 		must(t, e.st.SetStage(ctx, b.ID, s.name, s.status, s.code, at))
 	}
 	must(t, e.st.SetBuildStatus(ctx, b.ID, status, at))
@@ -91,7 +92,7 @@ func TestTheNoticeOnARedBuildSaysWhichStageAndHowItEnded(t *testing.T) {
 		"failed before any stage ran": {store.Failed, nil,
 			[]string{`class="notice notice-error"`, "Failed before any stage ran"}},
 		"timed out": {store.Timeout, []stage{{"build", store.StageSuccess, nil}, {"slow", store.StageCancelled, nil}},
-			[]string{`class="notice notice-warn"`, "Timed out after 1m 0s in stage slow", `href="#log-slow"`, `data-tail-of="slow"`}},
+			[]string{`class="notice notice-warn"`, "Timed out after 20m 0s in stage slow", `href="#log-slow"`, `data-tail-of="slow"`}},
 		"lost": {store.Lost, []stage{{"slow", store.StageCancelled, nil}},
 			[]string{`class="notice notice-warn"`, "Lost during stage slow: the runner stopped answering", `data-tail-of="slow"`}},
 		"unstable":  {store.Unstable, []stage{{"lint", store.StageUnstable, nil}}, nil},
@@ -106,6 +107,35 @@ func TestTheNoticeOnARedBuildSaysWhichStageAndHowItEnded(t *testing.T) {
 		}
 		contains(t, page, tc.want...)
 	}
+}
+
+func TestABuildThatFailedInAStageNeverPlacedNamesTheStageNotThePrepare(t *testing.T) {
+	e := site(t)
+	ctx := context.Background()
+	b := &store.Build{Job: "smoke", Status: store.Queued, Trigger: "cli", QueuedAt: time.Now().Add(-time.Hour)}
+	must(t, e.st.CreateBuild(ctx, b))
+	must(t, e.st.PutStages(ctx, b.ID, []string{"mac"}, nil))
+	must(t, e.st.SetBuildStatus(ctx, b.ID, store.Running, time.Now()))
+	must(t, e.st.SetStage(ctx, b.ID, "mac", store.StageRunning, nil, time.Now()))
+	must(t, e.st.SetStage(ctx, b.ID, "mac", store.StageFailed, nil, time.Now()))
+	must(t, e.st.SetBuildStatus(ctx, b.ID, store.Failed, time.Now()))
+	_, page := get(t, e.login(t, "admin"), e.srv.URL+e.at(t, b.ID))
+	contains(t, page, `class="notice notice-error"`, "Stage mac failed", `data-tail-of="mac"`, `<span>queued <time class="when"`)
+	lacks(t, page, "Failed before any stage ran", `<span>started `, `<span>took `)
+}
+
+func TestATimedOutBuildOfAJobWithNoTimeoutNowSaysNoDuration(t *testing.T) {
+	e := site(t)
+	_, page := get(t, e.login(t, "admin"), e.srv.URL+e.ended(t, "slow", store.Timeout, stage{"s", store.StageCancelled, nil}))
+	contains(t, page, `class="notice notice-warn"`, "Timed out in stage s")
+	lacks(t, page, "Timed out after")
+}
+
+func TestABuildThatFailedInPrepareIsQueuedNeverStarted(t *testing.T) {
+	e := site(t)
+	_, page := get(t, e.login(t, "admin"), e.srv.URL+e.ended(t, "smoke", store.Failed))
+	contains(t, page, "Failed before any stage ran", `<span>queued <time class="when"`, `<span>ended <time class="when"`)
+	lacks(t, page, `<span>started `, `<span>took `, `<span>waited `)
 }
 
 func TestTheStageTableLinksEachStageToItsLogAndTheLogHeadingCarriesTheStatus(t *testing.T) {

@@ -16,7 +16,9 @@ func TestABuildThatEndedNeverChangesItsStatus(t *testing.T) {
 			}
 			b := &Build{Job: "a", Status: Queued, Trigger: "cli"}
 			must(t, s.CreateBuild(ctx, b))
+			must(t, s.PutStages(ctx, b.ID, []string{"s"}, nil))
 			must(t, s.SetBuildStatus(ctx, b.ID, Running, t1))
+			must(t, s.PlaceStage(ctx, b.ID, "s", t1))
 			must(t, s.SetBuildStatus(ctx, b.ID, end, t1.Add(time.Minute)))
 			if err := s.SetBuildStatus(ctx, b.ID, next, t1.Add(time.Hour)); !errors.Is(err, ErrBuildEnded) {
 				t.Fatalf("%s to %s: %v, want ErrBuildEnded", end, next, err)
