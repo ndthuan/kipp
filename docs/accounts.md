@@ -227,6 +227,15 @@ it at all.
 - A `userpass` secret's password and `NAME` are masked; its user is not.
 - `env:`, `_vars.yml`, params and `KIPP_ENV` values are plain text: shown
   on the job's page to whoever may view it, and not masked.
+- A stage masks a value of its own by printing `::add-mask::<value>` on a
+  line of its own, as in GitHub Actions: from that line on the value is
+  masked in every line of that stage's log, its retries and the lines kipp
+  adds to it, and in its JUnit cases, before the bytes are stored, so the
+  page, the stream and the download never hold it. The line itself is kept
+  as `::add-mask::***`. A value of fewer than 8 characters is refused, as a
+  short secret is, with a `::warning::` line in its place. Between
+  `::stop-commands::<token>` and a line `::<token>::` no command is acted
+  on, `::add-mask::` included ([Workflow commands](builds.md#workflow-commands)).
 
 ## Sudo mode
 

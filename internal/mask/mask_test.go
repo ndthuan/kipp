@@ -346,3 +346,32 @@ func benchmarkMask(b *testing.B, secrets []string) {
 		_ = w.Flush()
 	}
 }
+
+func TestASecretAddedMidStreamIsMaskedFromThenOn(t *testing.T) {
+	var out bytes.Buffer
+	w := NewWriter(&out, nil)
+	write(t, w, "before addedvalue\n")
+	w.Add("addedvalue")
+	w.Add("addedvalue")
+	w.Add("")
+	write(t, w, "after addedvalue\n")
+	flush(t, w)
+	if got := out.String(); got != "before addedvalue\nafter ***\n" {
+		t.Fatalf("%q", got)
+	}
+}
+
+func TestASecretAddedPastTheAutomatonBoundIsMasked(t *testing.T) {
+	var secrets []string
+	for i := range manySecrets {
+		secrets = append(secrets, fmt.Sprintf("secret-%02d", i))
+	}
+	var out bytes.Buffer
+	w := NewWriter(&out, secrets)
+	w.Add("one-more-secret")
+	write(t, w, "a secret-03 b one-more-secret c\n")
+	flush(t, w)
+	if got := out.String(); got != "a *** b *** c\n" {
+		t.Fatalf("%q", got)
+	}
+}

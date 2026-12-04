@@ -39,6 +39,19 @@ func NewWriter(w io.Writer, secrets []string) *Writer {
 
 const manySecrets = 16
 
+// Add masks secret too, in the bytes written from then on and in those
+// still held. An empty secret, or one already masked, changes nothing.
+func (m *Writer) Add(secret string) {
+	if secret == "" || slices.ContainsFunc(m.secrets, func(s []byte) bool { return string(s) == secret }) {
+		return
+	}
+	m.secrets = append(m.secrets, []byte(secret))
+	m.ac = nil
+	if len(m.secrets) > manySecrets {
+		m.ac = newAutomaton(m.secrets)
+	}
+}
+
 func (m *Writer) spansOf() [][2]int {
 	if m.ac != nil {
 		return m.ac.spans(m.buf, m.covered)

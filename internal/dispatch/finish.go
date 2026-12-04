@@ -64,10 +64,11 @@ func (d *Dispatcher) readJunit(ctx context.Context, b *store.Build, e *buildEnv)
 			d.note(b, s.Name, e, fmt.Sprintf("kipp: junit: %v", err))
 		}
 		stageTests := make([]store.Test, len(cases))
+		masks := e.masksOf(s.Name)
 		for i, c := range cases {
 			stageTests[i] = store.Test{
-				Stage: s.Name, Suite: masked(c.Suite, e.secrets), Name: masked(c.Name, e.secrets),
-				Status: c.Status, DurationMs: c.DurationMs, Message: masked(c.Message, e.secrets),
+				Stage: s.Name, Suite: masked(c.Suite, masks), Name: masked(c.Name, masks),
+				Status: c.Status, DurationMs: c.DurationMs, Message: masked(c.Message, masks),
 			}
 		}
 		tests = append(tests, stageTests...)

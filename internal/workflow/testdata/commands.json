@@ -1,0 +1,81 @@
+[
+  {
+    "what": "an error with every key",
+    "lines": ["::error file=app/main.go,line=12,endLine=14,col=3,endColumn=9,title=Lint::unused variable x"],
+    "want": [{"name": "error", "props": {"file": "app/main.go", "line": "12", "endLine": "14", "col": "3", "endColumn": "9", "title": "Lint"}, "message": "unused variable x"}]
+  },
+  {
+    "what": "each command with no keys",
+    "lines": ["::error::e", "::warning::w", "::notice::n", "::info::i", "::debug::d", "::group::Build", "::endgroup::", "::add-mask::v", "::stop-commands::tok", "::tok::"],
+    "want": [
+      {"name": "error", "props": {}, "message": "e"},
+      {"name": "warning", "props": {}, "message": "w"},
+      {"name": "notice", "props": {}, "message": "n"},
+      {"name": "info", "props": {}, "message": "i"},
+      {"name": "debug", "props": {}, "message": "d"},
+      {"name": "group", "props": {}, "message": "Build"},
+      {"name": "endgroup", "props": {}, "message": ""},
+      {"name": "add-mask", "props": {}, "message": "v"},
+      {"name": "stop-commands", "props": {}, "message": "tok"},
+      null
+    ]
+  },
+  {
+    "what": "an unknown command is parsed and left to the reader",
+    "lines": ["::set-output name=x::1"],
+    "want": [{"name": "set-output", "props": {"name": "x"}, "message": "1"}]
+  },
+  {
+    "what": "the escapes of the message",
+    "lines": ["::error::100%25 sure%0Aline two%0Dback %3A %2C %zz %"],
+    "want": [{"name": "error", "props": {}, "message": "100% sure\nline two\rback %3A %2C %zz %"}]
+  },
+  {
+    "what": "the escapes of a value",
+    "lines": ["::warning title=a%3Ab%2Cc%25d%0Ae::m"],
+    "want": [{"name": "warning", "props": {"title": "a:b,c%d\ne"}, "message": "m"}]
+  },
+  {
+    "what": "an escape is decoded once",
+    "lines": ["::error::%250A"],
+    "want": [{"name": "error", "props": {}, "message": "%0A"}]
+  },
+  {
+    "what": "the message runs to the end of the line, :: and all",
+    "lines": ["::error::a :: b::c", "::error title=t::"],
+    "want": [{"name": "error", "props": {}, "message": "a :: b::c"}, {"name": "error", "props": {"title": "t"}, "message": ""}]
+  },
+  {
+    "what": "a space with no keys after it",
+    "lines": ["::error ::m"],
+    "want": [{"name": "error", "props": {}, "message": "m"}]
+  },
+  {
+    "what": "malformed lines are plain text",
+    "lines": ["::error", "::error:", "::::m", ":: error::m", "::error file::m", "::error =x::m", " ::error::m", "x::error::m", ":error::m", "", "::"],
+    "want": [null, null, null, null, null, null, null, null, null, null, null]
+  },
+  {
+    "what": "no command is acted on between stop-commands and its token",
+    "lines": ["::stop-commands::pause-1", "::error::not now", "::group::not now", "::add-mask::notnow123", "::endgroup::", "::pause-1::", "::error::again"],
+    "want": [
+      {"name": "stop-commands", "props": {}, "message": "pause-1"},
+      null, null, null, null, null,
+      {"name": "error", "props": {}, "message": "again"}
+    ]
+  },
+  {
+    "what": "only the exact token ends a stop",
+    "lines": ["::stop-commands::t", "::t ::", "::t::x", "::other::", "::stop-commands::u", "::u::", "::error::still stopped", "::t::", "::warning::on"],
+    "want": [
+      {"name": "stop-commands", "props": {}, "message": "t"},
+      null, null, null, null, null, null, null,
+      {"name": "warning", "props": {}, "message": "on"}
+    ]
+  },
+  {
+    "what": "stop-commands with no token is acted on as nothing",
+    "lines": ["::stop-commands::", "::error::on"],
+    "want": [null, {"name": "error", "props": {}, "message": "on"}]
+  }
+]

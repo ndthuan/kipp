@@ -30,6 +30,13 @@ Added:
   commit, stages, tests newly failing and fixed); `test_history` lists a
   job's tests over its last builds, the ones that flip first.
 
+- A stage masks a value of its own in its log by printing
+  `::add-mask::<value>`, the workflow command of GitHub Actions: from that
+  line on the value is `***` in every line of the stage, on the server,
+  before the bytes are stored, streamed or downloaded, and the line itself
+  is kept as `::add-mask::***`. A value shorter than 8 characters is
+  refused with a `::warning::` line. No command is acted on between
+  `::stop-commands::<token>` and `::<token>::`. See docs/accounts.md.
 - `side_builds: {params: {<param>: [<values>]}}` marks the builds of a job
   whose params hold for it as side builds, e.g. a nightly build of the
   default branch with a param that only runs extra stages: such a build

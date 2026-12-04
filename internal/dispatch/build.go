@@ -22,7 +22,6 @@ import (
 	"github.com/ndthuan/kipp/internal/cache"
 	"github.com/ndthuan/kipp/internal/config"
 	"github.com/ndthuan/kipp/internal/logtime"
-	"github.com/ndthuan/kipp/internal/mask"
 	"github.com/ndthuan/kipp/internal/pipeline"
 	"github.com/ndthuan/kipp/internal/runner"
 	"github.com/ndthuan/kipp/internal/runnerhub"
@@ -54,6 +53,7 @@ type buildEnv struct {
 	previous, previousOK string
 	token                string
 	fingerprintSum       string
+	commands             *logCommands
 }
 
 func (d *Dispatcher) runBuild(ctx context.Context, r *run) {
@@ -141,7 +141,7 @@ func stopped(ctx context.Context) (store.Status, string) {
 
 func (d *Dispatcher) newEnv(b *store.Build, job *config.Job) *buildEnv {
 	ws := filepath.Join(d.opts.DataDir, "workspace", job.Name, strconv.Itoa(b.Number))
-	e := &buildEnv{workspace: ws, workdir: job.Workdir, stages: job.Stages, store: job.StoreName(), reports: &reports{}, outs: newStageOutputs()}
+	e := &buildEnv{workspace: ws, workdir: job.Workdir, stages: job.Stages, store: job.StoreName(), reports: &reports{}, outs: newStageOutputs(), commands: newLogCommands()}
 	if job.Workdir == "" || job.Source != nil || job.Multibranch != nil {
 		e.workdir = filepath.Join(ws, job.Workdir)
 	}
@@ -729,8 +729,8 @@ func (d *Dispatcher) logged(b *store.Build, name string, e *buildEnv, write func
 	}
 	defer func() { err = errors.Join(err, times.Close()) }()
 	stamped := logtime.NewWriter(f, info.Size(), times)
-	out := mask.NewWriter(stamped, e.secrets)
-	defer func() { err = errors.Join(err, out.Flush(), stamped.Close()) }()
+	out := e.commandWriter(name, stamped)
+	defer func() { err = errors.Join(err, out.flush(), stamped.Close()) }()
 	return write(out)
 }
 

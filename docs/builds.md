@@ -101,6 +101,23 @@ Over the API:
 
 A line that kipp kept no time for has none.
 
+## Workflow commands
+
+kipp reads the workflow commands of GitHub Actions a stage prints: a line
+`::<command> <key>=<value>,...::<message>`, the command at the very start
+of the line. A line ended by carriage returns is read as the page shows
+it, the text after the last one.
+
+- `::add-mask::<value>` masks the value from that line on
+  ([Masking](accounts.md#masking)).
+- `::stop-commands::<token>` acts on no command until a line that is
+  `::<token>::` alone: the lines between are plain text, whatever they say.
+- A line that is not one of these, or a command kipp does not know, is
+  plain text.
+
+GitHub's files (`GITHUB_ENV`, `GITHUB_OUTPUT`, `GITHUB_STEP_SUMMARY`) and
+`::save-state` are not read; `KIPP_ENV` and `KIPP_METRICS` are kipp's.
+
 ## The overview
 
 The front page, `/`, says what needs a look; the whole job list, grouped as
