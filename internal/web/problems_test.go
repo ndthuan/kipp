@@ -23,7 +23,8 @@ func TestAStagesLogCarriesItsProblemsForThePageScript(t *testing.T) {
 	eq(t, "status", e.wait(t, id).Status, store.Success)
 	_, page := get(t, c, e.srv.URL+e.at(t, id))
 	contains(t, page,
-		`<pre data-log="/api/v1/builds/1/stages/test/log" data-rules="{&#34;match&#34;:[&#34;^--- FAIL:&#34;],&#34;builtin&#34;:false}" tabindex="0">`,
+		`<pre data-log="/api/v1/builds/1/stages/test/log" data-rules="{&#34;match&#34;:[&#34;^--- FAIL:&#34;],&#34;builtin&#34;:false}" data-matcher="/static/matcher.js?v=`,
+		`<span data-slow hidden></span>`,
 		`<pre data-log="/api/v1/builds/1/stages/plain/log" tabindex="0">`,
 		`<label class="check" data-debug-toggle hidden><input type="checkbox" data-debug> Show debug</label>`,
 		`src="/static/loglines.js?v=`, `src="/static/build.js?v=`)

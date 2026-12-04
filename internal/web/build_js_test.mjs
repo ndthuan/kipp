@@ -20,6 +20,42 @@ class FakeEventSource {
   }
 }
 
+const workers = [];
+class FakeWorker {
+  constructor(url) {
+    this.url = url;
+    this.posted = [];
+    this.terminated = false;
+    workers.push(this);
+  }
+  postMessage(m) {
+    this.posted.push(m);
+  }
+  terminate() {
+    this.terminated = true;
+  }
+  answer(id, hit) {
+    this.onmessage({ data: { id, hit } });
+  }
+  asked(text) {
+    return this.posted.filter((m) => m.text === text).at(-1);
+  }
+}
+
+const timers = new Map();
+let timerIds = 0;
+globalThis.setTimeout = (fn, ms) => {
+  timers.set(++timerIds, { fn, ms });
+  return timerIds;
+};
+globalThis.clearTimeout = (id) => timers.delete(id);
+function fireTimers() {
+  const due = [...timers.values()];
+  timers.clear();
+  due.forEach((t) => t.fn());
+  return due;
+}
+
 function fakePre(url) {
   const pre = { dataset: { log: url }, childNodes: [], scrollHeight: 0, scrollTop: 0, clientHeight: 0, classes: new Set(), listeners: {} };
   pre.classList = { toggle: (name, on) => (on ? pre.classes.add(name) : pre.classes.delete(name)) };
@@ -60,7 +96,9 @@ const scrolled = [];
 function fakeLog(name) {
   const pre = fakePre("/api/v1/builds/1/stages/" + name + "/log");
   const cut = { hidden: true, textContent: "" };
+  const slow = { hidden: true, textContent: "" };
   const details = {
+    slow,
     scrollIntoView: (how) => revealed.push(name + " " + how.block),
     id: "log-" + name,
     open: true,
@@ -73,7 +111,7 @@ function fakeLog(name) {
     debugBox: { checked: false, addEventListener: (_, fn) => (details.debugChanged = fn) },
     buttons: [-1, 1].map((step) => ({ dataset: { problem: String(step) }, addEventListener: (_, fn) => (details["click" + step] = fn) })),
     querySelector: (sel) =>
-      ({ "pre[data-log]": pre, "[data-cut]": cut, "[data-chip]": details.chip, "[data-problems]": details.problems, "[data-count]": details.count, "[data-debug-toggle]": details.debugToggle, "input[data-debug]": details.debugBox })[sel] || null,
+      ({ "pre[data-log]": pre, "[data-cut]": cut, "[data-slow]": slow, "[data-chip]": details.chip, "[data-problems]": details.problems, "[data-count]": details.count, "[data-debug-toggle]": details.debugToggle, "input[data-debug]": details.debugBox })[sel] || null,
     querySelectorAll: (sel) => (sel === "[data-problem]" ? details.buttons : []),
     addEventListener() {},
   };
@@ -97,6 +135,7 @@ globalThis.requestAnimationFrame = (fn) => fn();
 let afterSwap;
 let shown = [logs.s, logs.prob];
 globalThis.EventSource = FakeEventSource;
+globalThis.Worker = FakeWorker;
 const tails = {};
 const boxes = [{ checked: false, addEventListener: (_, fn) => (boxes.changed = fn) }];
 const select = (selector) => {
@@ -418,7 +457,7 @@ check(prob.current === null, "next with no problem does nothing");
 async function openLog(name, rules, states) {
   logs[name] = fakeLog(name);
   tails[name] = { hidden: true, textContent: "" };
-  if (rules) logs[name].pre.dataset.rules = rules;
+  if (rules) Object.assign(logs[name].pre.dataset, { rules, matcher: "/static/matcher.js?v=1" });
   sizes[name] = 0;
   shown = [logs[name]];
   live.dataset.logs = name;
@@ -574,13 +613,82 @@ async function openLog(name, rules, states) {
 }
 
 {
-  const { say } = await openLog("rules", JSON.stringify({ match: ["^--- FAIL:"], builtin: false }));
+  const before = workers.length;
+  const { details, pre, feed, say } = await openLog("rules", JSON.stringify({ match: ["^--- FAIL:"], builtin: false }));
   check(!say("error: not a problem here").problem, "builtin: false drops the word rules");
-  check(say("--- FAIL: TestX (0.00s)").problem, "a match: pattern marks a line");
+  check(workers.length === before + 1 && workers.at(-1).url === "/static/matcher.js?v=1", "a stage with match: patterns runs them in a worker, got " + workers.map((w) => w.url));
+  const w = workers.at(-1);
+  check(JSON.stringify(w.posted[0]) === JSON.stringify({ spec: { match: ["^--- FAIL:"] } }), "the worker is given the patterns alone, got " + JSON.stringify(w.posted[0]));
+  const fail = say("--- FAIL: TestX (0.00s)");
+  check(!fail.problem && w.asked("--- FAIL: TestX (0.00s)"), "a line waits for the worker's answer");
+  w.answer(w.asked("--- FAIL: TestX (0.00s)").id, true);
+  check(fail.problem && pre.bad === 1 && details.count.textContent === "1 problem", "a match: pattern marks a line when the worker answers, got " + details.count.textContent);
   check(say("\x1b[31mred still").problem, "colour stays with builtin: false");
   check(say("::warning::still").problem, "::warning stays with builtin: false");
+  check(!w.asked("::warning::still"), "a line the page marks already is not asked");
+  say("\x1b[1m--- FAIL:\x1b[0m bold");
+  check(w.asked("--- FAIL: bold"), "the worker is asked about the line as shown, without its colours");
+  const head = say("::group::G");
+  const inside = say("--- FAIL: TestY");
+  w.answer(w.asked("--- FAIL: TestY").id, true);
+  check(inside.problem && head.count.textContent === " 1 problem", "a late answer is counted by the line's group, got " + JSON.stringify(head.count.textContent));
+  const clean = say("ok");
+  w.answer(w.asked("ok").id, false);
+  check(!clean.problem, "a line no pattern matches stays clean");
+  const counted = pre.bad;
+  w.answer(w.asked("ok").id, true);
+  check(!clean.problem && pre.bad === counted, "a second answer to a question is ignored, got " + pre.bad);
+  const progress = (data) => feed.onmessage({ data, lastEventId: "" });
+  progress("--- FAIL: par");
+  const part = w.asked("--- FAIL: par");
+  progress("--- FAIL: partial line");
+  w.answer(part.id, true);
+  check(!pre.lastChild.problem, "an answer about a line since written on is ignored");
+  const plain = await openLog("plainrules", JSON.stringify({ builtin: false }));
+  plain.say("x");
+  check(workers.length === before + 1, "a stage with no match: pattern starts no worker");
   const bad = await openLog("badrules", "{not json");
   check(bad.say("error: x").problem, "rules that cannot be read leave the built-in ones");
+}
+
+{
+  timers.clear();
+  const before = workers.length;
+  const { details, pre, say } = await openLog("hostile", JSON.stringify({ match: ["a*a*a*a*x"] }));
+  check(timers.size === 0, "no watchdog runs while nothing is asked");
+  say("a".repeat(256));
+  const w = workers.at(-1);
+  check(workers.length === before + 1, "the worker starts with the first line");
+  check(timers.size === 1 && [...timers.values()][0].ms === 3000, "a question arms the watchdog");
+  say("b");
+  check(timers.size === 1, "one watchdog covers every open question");
+  w.answer(w.asked("b").id, false);
+  check(timers.size === 1, "an answer with others open arms it again");
+  const due = fireTimers();
+  check(due.length === 1 && w.terminated, "a worker that does not answer in time is stopped");
+  check(!details.slow.hidden && details.slow.textContent.includes("problems.match"), "the page says the patterns are off, got " + JSON.stringify(details.slow.textContent));
+  const asked = w.posted.length;
+  const after = say("error: still drawn");
+  check(after.textContent === "error: still drawn\n" && after.problem, "the log goes on, marked by the built-in rules");
+  check(w.posted.length === asked && timers.size === 0, "a stopped worker is asked nothing more");
+  w.answer(w.asked("a".repeat(256)).id, true);
+  check(pre.bad === 1, "an answer after the stop is ignored, got " + pre.bad);
+  check(workers.length === before + 1, "no second worker is started");
+  const quick = await openLog("quick", JSON.stringify({ match: ["^x"] }));
+  quick.say("x1");
+  const q = workers.at(-1);
+  q.answer(q.asked("x1").id, true);
+  check(timers.size === 0, "the watchdog stops once every question is answered");
+  const broken = await openLog("broken", JSON.stringify({ match: ["^x"] }));
+  broken.say("x1");
+  const bw = workers.at(-1);
+  bw.onerror(new Event("error"));
+  check(bw.terminated && !broken.details.slow.hidden, "a worker that fails is stopped and the page says the patterns are off");
+  delete globalThis.Worker;
+  const none = await openLog("noworker", JSON.stringify({ match: ["^x"] }));
+  check(!none.say("x1").problem && none.say("error: y").problem, "with no workers the patterns are off and the built-in rules stay");
+  check(!none.details.slow.hidden, "and the page says so");
+  globalThis.Worker = FakeWorker;
 }
 
 const stored = {};

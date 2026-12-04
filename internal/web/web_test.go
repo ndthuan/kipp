@@ -1206,7 +1206,7 @@ func TestStaticFilesAreServedWithTheirTypesAndAnETag(t *testing.T) {
 	e := site(t)
 	c := e.anon(t)
 	served := map[string][]string{
-		"text/javascript; charset=utf-8": {"/static/htmx.min.js", "/static/build.js", "/static/theme.js"},
+		"text/javascript; charset=utf-8": {"/static/htmx.min.js", "/static/build.js", "/static/matcher.js", "/static/theme.js"},
 		"image/svg+xml":                  {"/static/favicon.svg", "/favicon.ico"},
 		"text/css; charset=utf-8":        {"/static/tokens.css", "/static/kipp.css", "/static/base.css"},
 	}

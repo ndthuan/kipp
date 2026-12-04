@@ -165,6 +165,19 @@ stages:
   a backslash before a digit, `[[:alpha:]]`, a class that starts with `]`,
   `(?P<name>...)` or inline flags, except a `(?i)` at the very start,
   which ignores case.
+- The browser's regular expressions backtrack, so a pattern can take
+  minutes on one line: `(a+)+$` on a line of `a`s that ends in another
+  character, but also patterns with no nested repeat, such as `a*a*a*a*x`,
+  which takes about a minute on a line of 256 `a`s. A refusal at load
+  could not catch every such pattern, and a cap on the line's length would
+  not bound them either, so the page runs the patterns in a worker of
+  their own, apart from the page. When the worker fails or leaves a line
+  unanswered for 3 seconds, the page stops it and says beside the log that
+  the stage's `problems.match` patterns are turned off; the lines they
+  marked stay marked, and the other rules go on marking problems. A stages
+  file in a repository, from a fork's pull request too, can set
+  `problems`, and this is what keeps such a pattern from hanging the page
+  of whoever opens the build.
 
 Some patterns, as examples and not built in:
 

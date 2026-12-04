@@ -126,14 +126,15 @@ function fill(node, text, cmd, rules) {
   node.textContent = "";
   node.className = "";
   node.problem = false;
+  node.asked = 0;
   if (cmd && (Object.hasOwn(KINDS, cmd.name) || cmd.name === "group" || cmd.name === "endgroup")) {
     drawCommand(node, cmd);
-    return;
+    return null;
   }
   if (!text.includes("\x1b")) {
     node.textContent = text + "\n";
     node.problem = problemLevel(text, rules) !== null;
-    return;
+    return text;
   }
   const style = {};
   let plain = "";
@@ -154,18 +155,79 @@ function fill(node, text, cmd, rules) {
   put(text.slice(at));
   node.append(document.createTextNode("\n"));
   node.problem = node.problem || problemLevel(plain, rules) !== null;
+  return plain;
 }
 
-function rulesOf(pre) {
+function rulesOf(details, pre) {
   if (!pre.rules) {
     let spec = null;
     try {
       spec = JSON.parse(pre.dataset.rules || "null");
     } catch {
     }
-    pre.rules = compileRules(spec);
+    pre.rules = compileRules(spec && { builtin: spec.builtin });
+    if (spec && Array.isArray(spec.match) && spec.match.length > 0) pre.matcher = startMatcher(details, pre, spec.match);
   }
   return pre.rules;
+}
+
+const MATCH_WAIT = 3000;
+
+function startMatcher(details, pre, match) {
+  const m = { details, pre, worker: null, waiting: new Map(), timer: null, next: 0 };
+  try {
+    m.worker = new Worker(pre.dataset.matcher);
+  } catch {
+    stopMatcher(m);
+    return m;
+  }
+  m.worker.onmessage = (e) => answered(m, e.data);
+  m.worker.onerror = () => stopMatcher(m);
+  m.worker.postMessage({ spec: { match } });
+  return m;
+}
+
+function stopMatcher(m) {
+  if (m.worker) m.worker.terminate();
+  m.worker = null;
+  m.waiting.clear();
+  armMatcher(m);
+  const note = m.details.querySelector("[data-slow]");
+  if (!note) return;
+  note.textContent = "The problems.match patterns of this stage took too long and are turned off; the other rules still mark problems.";
+  note.hidden = false;
+}
+
+function armMatcher(m) {
+  clearTimeout(m.timer);
+  m.timer = m.waiting.size > 0 ? setTimeout(() => stopMatcher(m), MATCH_WAIT) : null;
+}
+
+function askMatcher(m, node, text) {
+  if (!m || !m.worker || node.problem || text === null) return;
+  const id = ++m.next;
+  node.asked = id;
+  m.waiting.set(id, node);
+  m.worker.postMessage({ id, text });
+  if (m.timer === null) armMatcher(m);
+}
+
+function answered(m, { id, hit }) {
+  const node = m.waiting.get(id);
+  if (!node) return;
+  m.waiting.delete(id);
+  armMatcher(m);
+  if (hit && node.asked === id && !node.problem) markProblem(m.details, m.pre, node);
+}
+
+function markProblem(details, pre, node) {
+  node.problem = true;
+  pre.bad = (pre.bad || 0) + 1;
+  if (node.group) {
+    node.group.bad++;
+    countGroup(node.group);
+  }
+  showProblems(details, pre);
 }
 
 function showGroup(head, open) {
@@ -217,14 +279,7 @@ function markFailure(details) {
     const n = nodes[i];
     if (n.groupHead || n.groupEnd || n.debug || n.textContent.trim() === "") continue;
     pre.failMarked = true;
-    if (n.problem) return;
-    n.problem = true;
-    pre.bad = (pre.bad || 0) + 1;
-    if (n.group) {
-      n.group.bad++;
-      countGroup(n.group);
-    }
-    showProblems(details, pre);
+    if (!n.problem) markProblem(details, pre, n);
     return;
   }
 }
@@ -308,7 +363,8 @@ function stream(details, pre, midLine) {
     }
     if (!pre.commands) pre.commands = commandStream();
     const cmd = ends ? pre.commands(e.data) : null;
-    fill(node, e.data, cmd, rulesOf(pre));
+    const shown = fill(node, e.data, cmd, rulesOf(details, pre));
+    askMatcher(pre.matcher, node, shown);
     if (ends) settle(pre, node, cmd);
     if (node.debug) showDebug(details);
     pre.held = (pre.held || 0) + node.raw;
@@ -349,6 +405,7 @@ function trim(details, pre) {
 
 function drop(pre) {
   const gone = pre.firstChild;
+  gone.asked = 0;
   pre.held -= gone.raw;
   if (gone.problem) pre.bad--;
   if (pre.current === gone) pre.current = null;

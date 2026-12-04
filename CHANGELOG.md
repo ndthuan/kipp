@@ -33,7 +33,11 @@ Added:
 - A stage's `problems` key: `match:` regular expressions of lines the
   build's page marks as problems, and `builtin: false` to turn off the
   rules that read a line's words. A pattern that does not compile, or that
-  the page would read differently, fails the load naming the stage.
+  the page would read differently, fails the load naming the stage. The
+  page runs the patterns in a worker apart from the page and turns them
+  off when it leaves a line unanswered for 3 seconds, so a pattern that
+  backtracks for minutes (as one from a fork's pull request may) cannot
+  hang the tab.
 - The build's page reads GitHub Actions' workflow commands: `::error` and
   `::warning` are problems, drawn as their level, title, message and
   place; `::notice` and `::info` are information; `::debug` lines are
