@@ -29,7 +29,8 @@ docs/ are the user's view: the job file, the commands, the data directory.
 
 - Test first. A change without a failing test first is not done. A test's
   name states the rule it holds.
-- The gate is `make quality`, green before a change is proposed. It runs
+- The gate is `make quality`, run by CI on every pull request; there is no
+  required local pre-push run. It runs
   gofmt, `go vet`, golangci-lint (staticcheck runs inside it, with
   modernize, nolintlint and gocognit), govulncheck (a known
   vulnerability the code reaches fails it), `go test -race`, the node
@@ -274,7 +275,8 @@ smoke test against a binary or an image of your own.
 
 ## Contributing
 
-Changes come as pull requests with the gate green; CI runs `make gogate`
+Every change goes through a pull request and merges only when CI is
+green; CI is the check, with no required local pre-push run. CI runs `make gogate`
 on Linux and macOS and `make js` once on Linux in a job of its own, all at
 once, builds the archives and the image, and smoke-runs them
 (`.github/workflows/ci.yml`). CONTRIBUTING.md says how to send one.
