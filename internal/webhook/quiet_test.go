@@ -3,6 +3,9 @@ package webhook
 import (
 	"context"
 	"errors"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -253,5 +256,35 @@ func TestAnAppDeliveryWhileQuietIsKeptAndBuildsWhenQuietEnds(t *testing.T) {
 	}
 	if code, _ := f.app(t, "ci", "push", appSecret, body); code != 409 {
 		t.Fatalf("the same body again: %d", code)
+	}
+}
+
+func TestAKeptPushForAJobThatLostItsWebhookIsReplayedAsIgnoredAndForgotten(t *testing.T) {
+	url, st, d := quietServer(t)
+	if code := sendTag(t, url, "v1", "d-1", "topsecret"); code != 202 {
+		t.Fatal(code)
+	}
+	jobs := t.TempDir()
+	must(t, os.WriteFile(filepath.Join(jobs, "release.yml"), []byte("name: release\nstages:\n  s: {run: \"true\"}\n"), 0o600))
+	snap, err := config.Load(jobs)
+	must(t, err)
+	d.SetSnapshot(snap)
+	_, err = d.SetQuiet(context.Background(), false)
+	must(t, err)
+	if got := tags(t, st); len(got) != 0 {
+		t.Fatalf("builds %v", got)
+	}
+	if p := pending(t, st); len(p) != 0 {
+		t.Fatalf("still kept: %+v", p)
+	}
+}
+
+func TestADeliveryHandledForAJobWithoutAWebhookTriggerIsIgnored(t *testing.T) {
+	_, _, d := serverDispatch(t, Options{Secret: func(context.Context, string) (string, error) { return "topsecret", nil }})
+	h := &hook{d: d}
+	w := httptest.NewRecorder()
+	h.handleJob(w, httptest.NewRequest("POST", "/", nil), "plain", "push", []byte(push))
+	if w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"ignored":"job plain has no webhook trigger"}` {
+		t.Fatal(w.Code, w.Body.String())
 	}
 }

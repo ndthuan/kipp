@@ -39,6 +39,49 @@ func (s *Store) PutRunner(ctx context.Context, a Runner) error {
 	return err
 }
 
+// AddRunner adds a runner, or is ErrNameTaken when one has that name.
+func (s *Store) AddRunner(ctx context.Context, a Runner) error {
+	labels, err := labelsJSON(a.Labels)
+	if err != nil {
+		return err
+	}
+	return added(s.db.ExecContext(ctx, `INSERT INTO runners (name, labels, executors, weight, enabled, token_hash, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(name) DO NOTHING`, a.Name, labels, a.Executors, a.Weight, a.Enabled, a.TokenHash, ts(time.Now())))
+}
+
+func added(res sql.Result, err error) error {
+	if errors.Is(requireChange(res, err), ErrNotFound) {
+		return ErrNameTaken
+	}
+	return err
+}
+
+// UpdateRunner gives the runner whose id is a's the name, labels,
+// executors, weight and enabled of a, and leaves its token alone. A name
+// another runner has is ErrNameTaken, and a runner that is gone ErrNotFound.
+func (s *Store) UpdateRunner(ctx context.Context, a Runner) error {
+	labels, err := labelsJSON(a.Labels)
+	if err != nil {
+		return err
+	}
+	return s.inTx(ctx, func(tx *sql.Tx) error {
+		var n int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM runners WHERE name = ? AND id <> ?`, a.Name, a.ID).Scan(&n); err != nil {
+			return err
+		}
+		if n > 0 {
+			return ErrNameTaken
+		}
+		return requireChange(tx.ExecContext(ctx, `UPDATE runners SET name = ?, labels = ?, executors = ?, weight = ?, enabled = ? WHERE id = ?`,
+			a.Name, labels, a.Executors, a.Weight, a.Enabled, a.ID))
+	})
+}
+
+// SetRunnerToken gives the runner called name another token, by its hash.
+func (s *Store) SetRunnerToken(ctx context.Context, name, hash string) error {
+	return requireChange(s.db.ExecContext(ctx, `UPDATE runners SET token_hash = ? WHERE name = ?`, hash, name))
+}
+
 // Runner by name.
 func (s *Store) Runner(ctx context.Context, name string) (*Runner, error) {
 	a, err := scanRunner(s.db.QueryRowContext(ctx, `SELECT `+runnerCols+` FROM runners WHERE name = ?`, name))
@@ -63,21 +106,6 @@ func (s *Store) DeleteRunner(ctx context.Context, name string) error {
 
 // ErrNameTaken is a name another one already has.
 var ErrNameTaken = errors.New("the name is taken")
-
-// RenameRunner gives the runner called from the name to, keeping its id,
-// its token and everything else of it.
-func (s *Store) RenameRunner(ctx context.Context, from, to string) error {
-	return s.inTx(ctx, func(tx *sql.Tx) error {
-		var n int
-		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM runners WHERE name = ?`, to).Scan(&n); err != nil {
-			return err
-		}
-		if n > 0 && from != to {
-			return ErrNameTaken
-		}
-		return requireChange(tx.ExecContext(ctx, `UPDATE runners SET name = ? WHERE name = ?`, to, from))
-	})
-}
 
 // SetRunnerSeenID is SetRunnerSeen of the runner whose id is id, whatever
 // it is called now.

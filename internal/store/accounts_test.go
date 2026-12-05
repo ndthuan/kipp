@@ -397,7 +397,7 @@ func TestANewPasswordStartsANewDeviceEpochAndARenewedHashDoesNot(t *testing.T) {
 	if epoch() != 1 {
 		t.Fatal("a new password kept the epoch")
 	}
-	must(t, s.SetUserHash(ctx, u.ID, "h3"))
+	must(t, s.SetUserHash(ctx, u.ID, "h2", "h3"))
 	if epoch() != 1 {
 		t.Fatal("a renewed hash changed the epoch")
 	}

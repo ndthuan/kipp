@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/ndthuan/kipp/internal/store"
 )
 
 func refuses(t *testing.T, err error, says string) {
@@ -106,5 +108,14 @@ func TestTheRefusalOfAUserNameSaysWhatANameIs(t *testing.T) {
 	err := CheckUserName("Alice")
 	if err == nil || !strings.Contains(err.Error(), `"Alice" is not a name a user can have: 1 to 64 lower-case letters`) {
 		t.Fatalf("got %v", err)
+	}
+}
+
+func TestNoUserMayTakeTheNameKippKeepsItsOwnBuildsUnder(t *testing.T) {
+	if err := CheckUserName(store.KeptByKipp); err == nil {
+		t.Fatal("a user may be called what kipp keeps its own builds as")
+	}
+	if err := CheckUserName("kipper"); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -69,6 +69,9 @@ func (a *API) serveLog(w http.ResponseWriter, r *http.Request, u *store.User, ev
 			a.fail(w, r, err)
 			return
 		}
+		if headOfStream(w, r) {
+			return
+		}
 		ctx, done, err := a.openStream(r, u, func(ctx context.Context, u *store.User) error {
 			_, _, err := a.svc.LogPath(ctx, u, id, stage)
 			return err

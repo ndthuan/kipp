@@ -53,9 +53,11 @@ func (s *Service) LastHeal() *Heal {
 // Heal cleans, when the disk of the data directory is under its floor,
 // what is safe to remove, in this order and until the floor is met: the
 // stage temp left by builds that have ended, the workspaces of jobs whose
-// file is gone, and the cache entries past their age. It never touches a
-// build's logs or artifacts, nor the database. It returns nil when the
-// disk is over the floor or its space cannot be read.
+// file is gone, and the cache entries past their age. A job set with no
+// job in it looks the same as a jobs directory that is empty by mistake
+// (retain.ErrJobSetShrank), so then every workspace is left alone. It never
+// touches a build's logs or artifacts, nor the database. It returns nil
+// when the disk is over the floor or its space cannot be read.
 func (s *Service) Heal(ctx context.Context) (*Heal, error) {
 	free, total, ok := s.space(s.o.Data)
 	if !ok || free >= floor(total) {
@@ -126,6 +128,9 @@ func (s *Service) healWorkspaces(_ context.Context, running []*store.Build) []He
 		busy[b.Job] = true
 	}
 	snap := s.snapshot()
+	if len(snap.Jobs) == 0 {
+		return nil
+	}
 	entries, _ := os.ReadDir(filepath.Join(s.o.Data, "workspace"))
 	var out []HealStep
 	for _, e := range entries {

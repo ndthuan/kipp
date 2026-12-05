@@ -265,7 +265,7 @@ and prints `<job> #<n> queued (build <id>)`.
 | Code | Meaning |
 |---|---|
 | 0 | The build succeeded, or ended unstable (one line on stderr then names the unstable stages). |
-| 1 | The build ended and did not succeed, or its output could not be read. |
+| 1 | The build ended and did not succeed. |
 | 2 | A command line kipp would not take. |
 | 3 | The server refused the token. |
 | 4 | The build was queued and its end could not be learned (the server stopped answering, or no longer knows the build); it may still be running, and stderr says where to look. |

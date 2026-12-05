@@ -31,7 +31,7 @@
 <div class="scroll">{{template "dag" (dag .View.Stages .View.Needs)}}</div>
 <div class="scroll">
 <table class="stacked">
-<thead><tr><th>Stage</th><th>Status</th><th>Exit</th><th>Started</th><th>Took</th><th>On</th></tr></thead>
+<thead><tr><th>Stage</th><th>Status</th><th>Exit</th><th>Started</th><th>Took</th>{{if $.Data.Admin}}<th>On</th>{{end}}</tr></thead>
 <tbody>
 {{range .View.Stages}}<tr>
 <td class="lead" data-label="Stage"><a class="link" href="#log-{{.Name}}">{{.Name}}</a></td>
@@ -39,7 +39,7 @@
 <td data-label="Exit">{{exitText . $build}}</td>
 <td data-label="Started">{{template "when" (when .StartedAt)}}</td>
 <td class="lead" data-label="Took">{{took .StartedAt .FinishedAt}}</td>
-<td data-label="On">{{with .RanOn}}{{if ne . "local"}}<code>{{.}}</code>{{else}}<span class="sub">the server</span>{{end}}{{end}}</td>
+{{if $.Data.Admin}}<td data-label="On">{{with .RanOn}}{{if ne . "local"}}<code>{{.}}</code>{{else}}<span class="sub">the server</span>{{end}}{{end}}</td>{{end}}
 </tr>
 {{end}}</tbody>
 </table>

@@ -36,5 +36,7 @@ post:
       $ref: ../responses/NotFound.yaml
     "409":
       $ref: ../responses/Conflict.yaml
+    "413":
+      $ref: ../responses/PayloadTooLarge.yaml
     "500":
       $ref: ../responses/InternalError.yaml

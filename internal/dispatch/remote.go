@@ -20,13 +20,6 @@ import (
 	"github.com/ndthuan/kipp/internal/store"
 )
 
-// EngineSource is the Docker engines a stage with an image is placed on.
-type EngineSource interface {
-	Candidates(build int64, image string) []placement.Candidate
-	Acquire(ctx context.Context, b *store.Build, engine, image string, out io.Writer) (string, error)
-	EndBuild(ctx context.Context, build int64)
-}
-
 var placeEvery = time.Second
 
 var errNoRunsOn = errors.New("the server runs no stages and the stage names no runs_on")

@@ -157,3 +157,27 @@ func TestALongPollEndsWith401OnceItsTokenIsRevoked(t *testing.T) {
 	}
 	e.call(t, 202, e.admin, "POST", "/api/v1/builds/"+id+"/cancel", "")
 }
+
+func TestAHeadOfAStreamOrAWaitAnswersTheHeadersAndHoldsNoStream(t *testing.T) {
+	e := newEnv(t)
+	id := e.started(t, "slow")
+	viewer := e.user(t, "viewer")
+	must(t, e.st.Grant(context.Background(), viewer.ID, "slow", []string{"view"}))
+	for range maxStreams {
+		release, err := e.api.svc.HoldStream(viewer)
+		must(t, err)
+		t.Cleanup(release)
+	}
+	e.call(t, http.StatusTooManyRequests, e.viewer, "GET", "/api/v1/queue/events", "")
+	for _, path := range []string{"/api/v1/queue/events", "/api/v1/builds/" + id + "/stages/s/log/events"} {
+		text, h := e.call(t, 200, e.viewer, "HEAD", path, "", "Accept", sseAccept)
+		eq(t, path+" content type", h.Get("Content-Type"), sseAccept)
+		eq(t, path+" cache", h.Get("Cache-Control"), "no-store")
+		eq(t, path+" body", text, "")
+	}
+	_, h := e.call(t, 200, e.viewer, "HEAD", "/api/v1/builds/"+id+"?wait=true", "")
+	eq(t, "the wait's content type", h.Get("Content-Type"), "application/json")
+	e.call(t, 404, e.viewer, "HEAD", "/api/v1/builds/"+id+"/stages/none/log/events", "")
+	e.call(t, 404, e.aide, "HEAD", "/api/v1/builds/"+id+"/stages/s/log/events", "")
+	e.call(t, 401, "", "HEAD", "/api/v1/queue/events", "")
+}

@@ -13,8 +13,9 @@ var errUnreachable = errors.New("the engine could not be reached")
 
 const probeTimeout = 15 * time.Second
 
-// Run probes every enabled engine once each Probe, and at once when Wake
-// asks, until ctx ends. A probe of one engine never waits for another's.
+// Run probes every engine that is enabled, runs a container or is yet to
+// be swept, once each Probe and at once when Wake asks, until ctx ends. A
+// probe of one engine never waits for another's.
 func (p *Pool) Run(ctx context.Context) {
 	t := time.NewTicker(p.o.Probe)
 	defer t.Stop()
@@ -34,16 +35,19 @@ func (p *Pool) probeAll(ctx context.Context) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for _, en := range p.engines {
-		if !en.e.Enabled || en.probing {
-			continue
+		switch {
+		case !en.e.Enabled && !en.sweep && en.running() == 0:
+		case en.probing:
+			en.again = true
+		default:
+			en.probing = true
+			go p.probe(ctx, en)
 		}
-		en.probing = true
-		go p.probe(ctx, en)
 	}
 }
 
 func (p *Pool) probe(ctx context.Context, en *engine) {
-	defer func() { p.mu.Lock(); en.probing = false; p.mu.Unlock() }()
+	defer p.probed(en)
 	pctx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
 	client, err := p.client(pctx, en)
@@ -66,7 +70,21 @@ func (p *Pool) probe(ctx context.Context, en *engine) {
 	en.reachable, en.probed, en.failures, en.lastErr = true, true, 0, ""
 	en.os, en.arch, en.version = v.Os, v.Arch, v.Version
 	p.mu.Unlock()
-	p.reap(pctx, en, client)
+	if p.reap(pctx, en, client) {
+		p.mu.Lock()
+		p.retire(en)
+		p.mu.Unlock()
+	}
+}
+
+func (p *Pool) probed(en *engine) {
+	p.mu.Lock()
+	again := en.again
+	en.probing, en.again = false, false
+	p.mu.Unlock()
+	if again {
+		p.Wake()
+	}
 }
 
 func (p *Pool) unreachable(en *engine, err error) {
@@ -78,28 +96,31 @@ func (p *Pool) unreachable(en *engine, err error) {
 		p.o.Log.Warn("engine unreachable", "engine", en.e.Name, "err", err)
 	}
 	en.reachable, en.probed, en.lastErr = false, true, err.Error()
-	if en.failures++; en.failures != Unreachable {
+	if en.failures++; en.failures < Unreachable {
 		return
 	}
 	for k, c := range en.containers {
 		delete(en.containers, k)
 		go p.o.Hub.Revoke(c.who(), errUnreachable)
 	}
+	p.retire(en)
 }
 
-func (p *Pool) reap(ctx context.Context, en *engine, client *docker.Client) {
+func (p *Pool) reap(ctx context.Context, en *engine, client *docker.Client) bool {
 	list, err := client.List(ctx, LabelServer+"="+p.o.ServerID)
 	if err != nil {
 		p.o.Log.Warn("listing an engine's containers", "engine", en.e.Name, "err", err)
-		return
+		return false
 	}
+	clean := true
 	for _, c := range list {
 		if p.owned(en, c.Labels[LabelBuild]) {
 			continue
 		}
 		p.o.Log.Info("removing a container no build runs", "engine", en.e.Name, "container", c.ID, "build", c.Labels[LabelBuild])
-		p.remove(en, client, &container{id: c.ID})
+		clean = p.remove(en, client, &container{id: c.ID}) && clean
 	}
+	return clean
 }
 
 func (p *Pool) owned(en *engine, build string) bool {

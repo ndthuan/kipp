@@ -125,6 +125,20 @@ func TestRemoveNowTakesAGoneJobsDataAndRefusesAJobWithAFile(t *testing.T) {
 	e.asProblem(t, 404, "not_found", e.admin, "DELETE", "/api/v1/admin/storage/jobs/gone", "")
 }
 
+func TestRemoveNowOfANameThatIsNotOnePathElementIsBadInputWithNoAudit(t *testing.T) {
+	e := newEnv(t)
+	e.withStorage(t, 100<<30)
+	e.goneJob(t, "a/b")
+	d, _ := e.asProblem(t, 400, "bad_input", e.admin, "DELETE", "/api/v1/admin/storage/jobs/a%2Fb", "")
+	contains(t, d.Detail, "not a single path element")
+	rows, err := e.st.AuditBefore(context.Background(), 0, 10)
+	must(t, err)
+	eq(t, "audit rows", len(rows), 0)
+	if _, err := os.Stat(filepath.Join(e.dir, "logs", "a", "b", "1", "s.log")); err != nil {
+		t.Fatalf("the refused removal took a file: %v", err)
+	}
+}
+
 func TestTheServerSaysTheLastSelfCheck(t *testing.T) {
 	e := newEnv(t)
 	eq(t, "before any", e.object(t, 200, e.admin, "GET", "/api/v1/admin/server", "")["self_check"], nil)

@@ -250,10 +250,8 @@ func (d *Dispatcher) cloneStages(ctx context.Context, b *store.Build, src *confi
 	if commit := b.Commit(); commit != "" {
 		ref = commit
 	}
-	masked := *e
-	masked.secrets = append(slices.Clip(e.secrets), config.URLCredentials(src.Repo)...)
 	var built string
-	err := d.logged(b, config.CloneLog, &masked, func(out io.Writer) error {
+	err := d.logged(b, config.CloneLog, e, func(out io.Writer) error {
 		if err := d.opts.Clone(ctx, e.workspace, src.Repo, ref, out); err != nil {
 			return err
 		}
@@ -299,11 +297,21 @@ func (d *Dispatcher) environment(b *store.Build, job *config.Job, e *buildEnv, s
 	vars := d.buildVars(b, job, e, secrets)
 	local = slices.Concat(PassEnv(os.Environ(), pass), vars, []string{"KIPP_WORKSPACE=" + e.workspace, "KIPP_OS=" + runtime.GOOS, "KIPP_ARCH=" + runtime.GOARCH})
 	remote = slices.Concat(RunnerEnv(os.Environ(), d.opts.RunnerEnv), vars)
-	masks := secretMasks(secrets)
+	masks := append(secretMasks(secrets), cloneCredentials(job)...)
 	if e.token != "" {
 		masks = append(masks, e.token)
 	}
 	return local, remote, masks
+}
+
+func cloneCredentials(job *config.Job) []string {
+	switch {
+	case job.Source != nil:
+		return config.URLCredentials(job.Source.Repo)
+	case job.Multibranch != nil:
+		return config.URLCredentials(job.Multibranch.Clone)
+	}
+	return nil
 }
 
 func (d *Dispatcher) useSecrets(b *store.Build, job *config.Job, e *buildEnv, secrets map[string]Secret) {
@@ -371,7 +379,7 @@ func (d *Dispatcher) buildVars(b *store.Build, job *config.Job, e *buildEnv, sec
 
 type stageResult struct {
 	name string
-	how  pipeline.Outcome
+	how  store.StageStatus
 }
 
 func outcome(status store.StageStatus) pipeline.Outcome {
@@ -394,14 +402,7 @@ func (d *Dispatcher) runStages(ctx context.Context, b *store.Build, e *buildEnv)
 	for _, s := range e.stages {
 		byName[s.Name] = s
 	}
-	push := pushOf(b)
-	for _, s := range e.stages {
-		if !s.When.Holds(push) {
-			for _, skipped := range dag.Skip(s.Name) {
-				d.setStage(ctx, b, skipped, store.StageSkipped, nil)
-			}
-		}
-	}
+	d.skipUnheld(ctx, b, e)
 	results := make(chan stageResult)
 	for inFlight := 0; ; inFlight-- {
 		for _, name := range dag.Ready() {
@@ -413,7 +414,7 @@ func (d *Dispatcher) runStages(ctx context.Context, b *store.Build, e *buildEnv)
 			break
 		}
 		res := <-results
-		for _, skipped := range dag.Finish(res.name, res.how) {
+		for _, skipped := range dag.Finish(res.name, outcome(res.how)) {
 			d.setStage(ctx, b, skipped, store.StageSkipped, nil)
 		}
 	}
@@ -426,18 +427,30 @@ func (d *Dispatcher) runStages(ctx context.Context, b *store.Build, e *buildEnv)
 	return store.Success
 }
 
-func (d *Dispatcher) runStage(ctx context.Context, b *store.Build, e *buildEnv, s *config.Stage) pipeline.Outcome {
+func (d *Dispatcher) skipUnheld(ctx context.Context, b *store.Build, e *buildEnv) {
+	push := pushOf(b)
+	for _, s := range e.stages {
+		if s.When.Holds(push) {
+			continue
+		}
+		for _, skipped := range e.dag.Skip(s.Name) {
+			d.setStage(ctx, b, skipped, store.StageSkipped, nil)
+		}
+	}
+}
+
+func (d *Dispatcher) runStage(ctx context.Context, b *store.Build, e *buildEnv, s *config.Stage) store.StageStatus {
 	tree := ""
 	if s.Reuse != nil && ctx.Err() == nil {
 		var reused bool
 		if tree, reused = d.reuse(ctx, b, e, s); reused {
-			return pipeline.Succeeded
+			return store.StageSuccess
 		}
 	}
 	unlock, why := d.stageLocks(ctx, b, e, s)
 	if why != "" {
 		d.setStage(ctx, b, s.Name, why, nil)
-		return outcome(why)
+		return why
 	}
 	defer unlock()
 	free, ok := func() {}, ctx.Err() == nil
@@ -446,7 +459,7 @@ func (d *Dispatcher) runStage(ctx context.Context, b *store.Build, e *buildEnv, 
 	}
 	if !ok {
 		d.setStage(ctx, b, s.Name, store.StageCancelled, nil)
-		return outcome(store.StageCancelled)
+		return store.StageCancelled
 	}
 	defer free()
 	if !d.remote(s) {
@@ -461,7 +474,7 @@ func (d *Dispatcher) runStage(ctx context.Context, b *store.Build, e *buildEnv, 
 		d.log.Warn("recording the class and tree of a stage", "build", b.ID, "stage", s.Name, "err", err)
 	}
 	d.setStage(ctx, b, s.Name, status, code)
-	return outcome(status)
+	return status
 }
 
 func (d *Dispatcher) executor(ctx context.Context) (func(), bool) {
@@ -812,7 +825,7 @@ func cloneURL(repo string) string {
 	if hasScheme(repo) {
 		return repo
 	}
-	return "https://github.com/" + repo + ".git"
+	return config.CloneURL(repo)
 }
 
 func runGit(ctx context.Context, dir string, out io.Writer, args ...string) error {
@@ -820,16 +833,30 @@ func runGit(ctx context.Context, dir string, out io.Writer, args ...string) erro
 }
 
 func runGitTo(ctx context.Context, dir string, stdout, stderr io.Writer, args ...string) error {
+	return runGitAs(ctx, dir, nil, stdout, stderr, args...)
+}
+
+func runGitAs(ctx context.Context, dir string, as []string, stdout, stderr io.Writer, args ...string) error {
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
 	cmd.Stdout, cmd.Stderr = stdout, stderr
-	cmd.Env = append(gitEnv(os.Environ()), "GIT_TERMINAL_PROMPT=0")
+	cmd.Env = slices.Concat(gitEnv(os.Environ()), []string{"GIT_TERMINAL_PROMPT=0"}, as)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = cloneWaitDelay
 	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("git %s: %w", args[0], err)
+		return fmt.Errorf("git %s: %w", gitVerb(args), err)
 	}
 	return nil
+}
+
+func gitVerb(args []string) string {
+	for i := 0; i < len(args); i++ {
+		if args[i] != "-c" {
+			return args[i]
+		}
+		i++
+	}
+	return ""
 }
 
 func gitEnv(env []string) []string {
@@ -850,13 +877,14 @@ func gitMerge(ctx context.Context, dir, repo, base, baseCommit, head string, out
 	if baseCommit != "" {
 		baseRef = baseCommit
 	}
+	origin, as := originOf(repo)
 	for _, args := range [][]string{
 		{"init", "--quiet"},
-		{"remote", "add", "origin", cloneURL(repo)},
+		{"remote", "add", "origin", origin},
 		{"fetch", "--quiet", "--no-tags", "--filter=blob:none", "origin", "+" + baseRef + ":refs/kipp/base", "+" + head + ":refs/kipp/head"},
 		{"checkout", "--quiet", "--detach", "refs/kipp/base"},
 	} {
-		if err := runGit(ctx, dir, out, args...); err != nil {
+		if err := runGitAs(ctx, dir, as, out, out, args...); err != nil {
 			return "", "", err
 		}
 	}
@@ -868,13 +896,25 @@ func gitMerge(ctx context.Context, dir, repo, base, baseCommit, head string, out
 	if err != nil {
 		return "", "", err
 	}
-	return baseSHA, headSHA, mergeHead(ctx, dir, out)
+	return baseSHA, headSHA, mergeHead(ctx, dir, as, out)
 }
 
-func mergeHead(ctx context.Context, dir string, out io.Writer) error {
+func originOf(repo string) (origin string, as []string) {
+	url := cloneURL(repo)
+	if len(config.URLCredentials(url)) == 0 {
+		return url, nil
+	}
+	origin = config.RedactURL(url)
+	n, _ := strconv.Atoi(os.Getenv("GIT_CONFIG_COUNT"))
+	n = max(n, 0)
+	at := strconv.Itoa(n)
+	return origin, []string{"GIT_CONFIG_COUNT=" + strconv.Itoa(n+1), "GIT_CONFIG_KEY_" + at + "=url." + url + ".insteadOf", "GIT_CONFIG_VALUE_" + at + "=" + origin}
+}
+
+func mergeHead(ctx context.Context, dir string, as []string, out io.Writer) error {
 	for attempt := 0; ; attempt++ {
 		var said bytes.Buffer
-		err := mergeOnce(ctx, dir, io.MultiWriter(out, &said))
+		err := mergeOnce(ctx, dir, as, io.MultiWriter(out, &said))
 		var exit *exec.ExitError
 		if ctx.Err() != nil || !errors.As(err, &exit) || attempt > 0 || exit.ExitCode() != 128 ||
 			!strings.Contains(said.String(), promisorFetchDied) {
@@ -884,9 +924,9 @@ func mergeHead(ctx context.Context, dir string, out io.Writer) error {
 	}
 }
 
-func mergeOnce(ctx context.Context, dir string, out io.Writer) error {
+func mergeOnce(ctx context.Context, dir string, as []string, out io.Writer) error {
 	var tree bytes.Buffer
-	err := runGitTo(ctx, dir, &tree, out, "merge-tree", "--write-tree", "refs/kipp/base", "refs/kipp/head")
+	err := runGitAs(ctx, dir, as, &tree, out, "merge-tree", "--write-tree", "refs/kipp/base", "refs/kipp/head")
 	var exit *exec.ExitError
 	if errors.As(err, &exit) && exit.ExitCode() == 1 {
 		_, _ = out.Write(tree.Bytes())
@@ -901,7 +941,7 @@ func mergeOnce(ctx context.Context, dir string, out io.Writer) error {
 		"-p", "refs/kipp/base", "-p", "refs/kipp/head", "-m", "Merge the pull request's head into its base"); err != nil {
 		return err
 	}
-	return runGit(ctx, dir, out, "-c", "core.hooksPath=/dev/null", "checkout", "--quiet", "--detach", strings.TrimSpace(commit.String()))
+	return runGitAs(ctx, dir, as, out, out, "-c", "core.hooksPath=/dev/null", "checkout", "--quiet", "--detach", strings.TrimSpace(commit.String()))
 }
 
 const promisorFetchDied = "from promisor remote"

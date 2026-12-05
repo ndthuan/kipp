@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -329,20 +330,23 @@ func (s *Site) appCreated(w http.ResponseWriter, r *http.Request, u *store.User)
 		s.fail(w, r, err)
 		return
 	}
-	q := r.URL.Query()
-	code := q.Get("code")
-	st, ok := s.appStates.take(q.Get("state"), u.ID)
-	if s.apps == nil || !ok || code == "" {
-		s.fail(w, r, fmt.Errorf("%w: this page is not one GitHub led you to from a form here, or it was used already. Start again from the Apps page", api.ErrBadInput))
+	code := r.URL.Query().Get("code")
+	stale := fmt.Errorf("%w: this page is not one GitHub led you to from a form here, or it was used already. Start again from the Apps page", api.ErrBadInput)
+	if s.apps == nil || code == "" {
+		s.fail(w, r, stale)
 		return
 	}
-	if _, err := os.Lstat(s.apps.keyFile(st.name)); err == nil {
-		s.fail(w, r, fmt.Errorf("%w: there is a key for an App called %s already", api.ErrConflict, st.name))
-		return
-	}
-	app, err := github.ConvertManifest(r.Context(), s.apps.API, code)
+	made, err := s.apps.keepable()
 	if err != nil {
-		s.fail(w, r, fmt.Errorf("%w: GitHub did not hand the App over (%w). Start again from the Apps page", api.ErrBadInput, err))
+		s.fail(w, r, fmt.Errorf("%w: kipp cannot keep an App's key here (%w), so it did not ask GitHub for it. Put that right and load this page again", api.ErrConflict, err))
+		return
+	}
+	st, app, err := s.takeApp(r, u, code, stale)
+	if err != nil {
+		if made {
+			_ = os.Remove(filepath.Join(s.apps.DataDir, "apps"))
+		}
+		s.fail(w, r, err)
 		return
 	}
 	lost := func(why error) {
@@ -364,6 +368,40 @@ func (s *Site) appCreated(w http.ResponseWriter, r *http.Request, u *store.User)
 	}
 	svc.RecordApp(r.Context(), u, st.name, fmt.Sprintf("id=%d slug=%s", app.ID, app.Slug))
 	done(w, r, "/admin/apps", "app-created")
+}
+
+func (s *Site) takeApp(r *http.Request, u *store.User, code string, stale error) (appState, *github.ManifestApp, error) {
+	st, ok := s.appStates.take(r.URL.Query().Get("state"), u.ID)
+	if !ok {
+		return st, nil, stale
+	}
+	if _, err := os.Lstat(s.apps.keyFile(st.name)); err == nil {
+		return st, nil, fmt.Errorf("%w: there is a key for an App called %s already", api.ErrConflict, st.name)
+	}
+	app, err := github.ConvertManifest(r.Context(), s.apps.API, code)
+	if err != nil {
+		return st, nil, fmt.Errorf("%w: GitHub did not hand the App over (%w). Start again from the Apps page", api.ErrBadInput, err)
+	}
+	return st, app, nil
+}
+
+func (f *AppFlow) keepable() (made bool, err error) {
+	dir := filepath.Join(f.DataDir, "apps")
+	if _, err := os.Lstat(dir); errors.Is(err, fs.ErrNotExist) {
+		made = true
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return false, err
+	}
+	probe, err := os.CreateTemp(dir, ".probe-*")
+	if err == nil {
+		_ = probe.Close()
+		err = os.Remove(probe.Name())
+	}
+	if err != nil && made {
+		_ = os.Remove(dir)
+	}
+	return made, err
 }
 
 func (f *AppFlow) writeKey(name, pem string) (err error) {

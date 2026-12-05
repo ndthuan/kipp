@@ -49,11 +49,11 @@ func TestAnEngineReadsItsKeyAndTLSFromFileSecretsEachCheckedWhenSaved(t *testing
 		"cli engine.add box: ssh://builder@192.0.2.1, labels linux, max 1, enabled, ssh key secret:BOX_KEY",
 		"cli engine.add tls: tcp://192.0.2.2:2376, labels linux, max 1, enabled, tls ca secret:CA, tls cert secret:CERT, tls key secret:KEY")
 
-	ok(t, "", "secret", "unset", "BOX_KEY", "--data", data)
+	code, _, errOut := kipp("", "secret", "unset", "BOX_KEY", "--data", data)
+	eq(t, "unsetting the secret the engine reads", code, 2)
+	contains(t, errOut, "engine box reads its ssh key from it")
 	ok(t, "", "engine", "set", "box", "--disable", "--data", data)
-	code, _, errOut := kipp("", "engine", "set", "box", "--ssh-key", "secret:BOX_KEY", "--data", data)
-	eq(t, "naming the gone secret again", code, 2)
-	contains(t, errOut, "secret BOX_KEY is not set")
+	ok(t, "", "engine", "set", "box", "--ssh-key", "secret:BOX_KEY", "--data", data)
 }
 
 func TestAStageThatAsksForASecretAnEngineReadsEndsBeforeItRuns(t *testing.T) {

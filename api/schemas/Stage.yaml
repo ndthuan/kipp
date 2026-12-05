@@ -21,7 +21,7 @@ properties:
     $ref: NullableTimestamp.yaml
   ran_on:
     type: string
-    description: Where it ran, `local`, a runner's name, or `engine/n` for a container; empty before it starts.
+    description: Where it ran, `local`, a runner's name, or `engine/n` for a container; empty before it starts, and always empty for whoever is not an admin, as the queue hides runners and engines from them.
   tries:
     type: integer
     minimum: 1

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"slices"
 	"strings"
 
 	"github.com/ndthuan/kipp/internal/config"
@@ -47,18 +46,6 @@ func SecretUses(e *store.Engine) []SecretUse {
 	for _, m := range materials(e) {
 		if name, ok := secretOf(m.value); ok {
 			out = append(out, SecretUse{m.m, name})
-		}
-	}
-	return out
-}
-
-// Secrets are the names of the secrets e reads its ssh key or TLS files
-// from, each once.
-func Secrets(e *store.Engine) []string {
-	var out []string
-	for _, u := range SecretUses(e) {
-		if config.ValidEnvName(u.Name) && !slices.Contains(out, u.Name) {
-			out = append(out, u.Name)
 		}
 	}
 	return out

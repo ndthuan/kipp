@@ -105,6 +105,55 @@ Added:
 
 Changed:
 
+- A stage's `ran_on` in a build of the API, and the On column of the
+  build's page, is empty for whoever is not an admin, as the queue already
+  hides the names of runners and engines; the MCP tool `get_build` leaves
+  it out for them.
+- A stage with `tests_failed` whose JUnit report cannot be read ends as
+  `tests_failed` says, and its log says which file and why; before, it
+  counted as no failed test. JUnit files in ISO-8859-1, US-ASCII and
+  windows-1252 are read.
+- `keep.builds` counts ended builds: one queued or running no longer takes
+  the place of one of the newest kept.
+- Two jobs that take GitHub deliveries and whose names differ only in
+  `-`, `.` and `_` (`a-b` and `a_b`) are refused at load: both would be
+  signed with the secret `GITHUB_WEBHOOK_A_B`. A job file whose ending is
+  `.yml` in another case (`deploy.YML`) is refused with the name to give
+  it instead of being ignored, as `.yaml` is. `source.path` and a stage's
+  `junit` that leave their directory, a key of `tags` or `tags.keep`
+  written twice, and two `owner.repos` that differ only in case are
+  refused at load too. A reload of a jobs directory that holds one of
+  these is refused.
+- No new user may be called `kipp`, the name kipp keeps its own tag
+  builds under.
+- An engine stores no file its URL never reads: `kipp engine add`/`set`
+  and the Runners page refuse an ssh key on an engine that is not
+  `ssh://` and TLS files on one that is not `tcp://`. An engine that has
+  one from before is changed again once `--ssh-key ""` or the `--tls-*`
+  flag clears it.
+- A secret an engine reads is not unset or deleted while the engine names
+  it, and is set again only as a file of the kind the engine needs, from
+  `kipp secret`, the API and the Secrets page alike. `kipp serve` refuses
+  to start when `--ssh-key secret:<NAME>` names no ssh key of kipp's.
+- `kipp serve`, `kipp secret set` and `kipp engine` refuse to make a new
+  `secret.key` in a data directory whose secrets were sealed with one that
+  is missing: a server whose key was lost does not start until the key is
+  put back or the secrets are removed.
+- A form over the size a page reads is answered 413 and told it is too
+  large, not that it is out of date.
+- `DELETE /api/v1/admin/storage/jobs/{name}` answers 400 for a name that
+  is not one path element (it was 500, with an audit row). `POST
+  /api/v1/admin/quiet/rerun` changes no build when one of the list cannot
+  run again. A `HEAD` of `/queue/events`, of a stage's `log/events` and of
+  a build with `wait=true` answers at once and holds no stream. The
+  runner's routes answer 503 when the server could not look a token up or
+  is stopping, and the runner asks again.
+- The remote `origin` kipp leaves in the workspace of a pull request's
+  build is the clone URL without its credentials, and those are masked in
+  every log of the build, not the clone's alone.
+- The example systemd unit sets `KillMode=mixed`, so that a stop signals
+  kipp once.
+
 - The Runners and Secrets pages edit a row from its last column, in a
   form that opens over the page instead of pushing the rows below down,
   and a runner's or engine's labels are entered as tags with an x to
@@ -274,6 +323,50 @@ Changed:
 
 Fixed:
 
+- A delivery kept while quiet for a job that lost its `triggers.webhook`
+  before quiet ended no longer stops the server at the replay, and at
+  every start after it.
+- A job could be given the secret the server's `--ssh-key` names. A build
+  that asks for no secret no longer fails when the engines cannot be
+  listed.
+- A runner whose token the server could not look up, the database being
+  busy, was refused as if the token were wrong: it ended what it ran and
+  exited. A runner whose `done` was answered into a lost connection said
+  it again, was told the stage was gone and removed the workspace the
+  build's next stage needed. Workspaces to remove that a claim could not
+  be written with are in the next claim.
+- A build kept by hand while a sweep was removing its job's old builds
+  was removed with them. A password's hash renewed at login could undo a
+  reset made at the same moment. Free disk room was miscounted on a Linux
+  file system whose block and fragment sizes differ. Under the disk floor,
+  an empty job set no longer has every workspace removed.
+- `systemctl reload` (SIGHUP) while a new version is being tried no longer
+  calls off the return to the old one when the new one never serves, and
+  one during a migration no longer ends the server. What an install that
+  was cut short left in `<data>/bin` is removed after a week.
+- Two adds of one runner, engine or user name at once: one wins and the
+  other is a conflict (a runner's or engine's was replaced, a user's was a
+  500). An edit of a runner keeps a token set meanwhile, and an edit of a
+  runner or engine removed meanwhile does not bring it back.
+- A form posted with its CSRF token in the `X-CSRF-Token` header was read
+  as empty by the pages that take lists (a user's grants, a secret's
+  scopes). An App made at GitHub is no longer lost when kipp cannot keep
+  its key: the key's directory is tried before GitHub is asked.
+- The check a stage's `reuse` makes of its work tree ran git with the
+  server's whole environment and with whatever program the work tree's
+  own git config named; it now runs with a stage's environment and runs
+  none. A `reuse.fingerprint` command runs in the server's `--shell`.
+- An engine removed or disabled while it ran containers is still reached
+  to end and sweep them, and a removed one leaves the list once they are
+  gone. The program of `--job-policy` is stopped with the children it
+  started. A first start of two processes at once no longer leaves an
+  empty `secret.key`, and a kept TLS key open to others is closed to them.
+- `kipp runner` with `--url` and a flag value that is `add`, `set`,
+  `token`, `rm` or `ls` was taken for the admin command. The help of `kipp
+  run --wait` said a build whose output could not be read exits 1; it
+  exits by how the build ended.
+- The API description lists the 413 of every operation that reads a body
+  and the 304 of an artifact's file.
 - The merge kipp makes of a pull request into its base is made by
   `kipp <kipp@localhost>` even when the server runs with `GIT_AUTHOR_*` or
   `GIT_COMMITTER_*` in its environment, which git puts before the identity

@@ -282,3 +282,22 @@ func TestClientStatusIsNotFollowedToAnotherHost(t *testing.T) {
 		t.Fatal("a redirect was taken as a posted status")
 	}
 }
+
+func TestACommitIDIsFortyOrSixtyFourLowerCaseHexDigits(t *testing.T) {
+	for id, want := range map[string]bool{
+		strings.Repeat("a", 40):         true,
+		strings.Repeat("0", 64):         true,
+		strings.Repeat("A", 40):         false,
+		strings.Repeat("a", 39):         false,
+		strings.Repeat("a", 41):         false,
+		strings.Repeat("g", 40):         false,
+		strings.Repeat("a", 40) + "/..": false,
+		"":                              false,
+		"--upload-pack=x":               false,
+		strings.Repeat("a", 40) + "\n":  false,
+	} {
+		if got := CommitID(id); got != want {
+			t.Errorf("CommitID(%q) = %v, want %v", id, got, want)
+		}
+	}
+}

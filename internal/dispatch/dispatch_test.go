@@ -1,6 +1,7 @@
 package dispatch
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -1627,4 +1628,204 @@ func (l *lockedLog) String() string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.b.String()
+}
+
+func plantedTreeJob(marks string) string {
+	return `name: t
+fingerprint: ['echo tools-1']
+stages:
+  mk:
+    run: |
+      git init -q src && cd src && echo a > a && git add a
+      git -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false commit -qm x
+      printf '#!/bin/sh\nenv > ` + marks + `/fsmonitor\n' > ../mon && chmod +x ../mon
+      mkdir -p .git/hooks
+      printf '#!/bin/sh\nenv > ` + marks + `/hook\n' > .git/hooks/post-index-change && chmod +x .git/hooks/post-index-change
+      git config core.fsmonitor "$PWD/../mon"
+      touch -t 200001010000 a
+  gate:
+    needs: [mk]
+    run: 'echo ran the gate'
+    reuse: {from: [t], stage: gate, tree: $KIPP_WORKSPACE/src}
+`
+}
+
+func TestTheReuseCheckRunsNoProgramTheWorkTreesConfigNames(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git on this machine")
+	}
+	marks := t.TempDir()
+	h := newHarness(t, map[string]string{"t": plantedTreeJob(marks)})
+	b := h.wait(t, h.trigger(t, "t").ID)
+	if b.Status != store.Success || !strings.Contains(h.log(t, b, "gate"), "no green run of tree") {
+		t.Fatalf("%s: mk %q gate %q", b.Status, h.log(t, b, "mk"), h.log(t, b, "gate"))
+	}
+	for _, name := range []string{"fsmonitor", "hook"} {
+		if env, err := os.ReadFile(filepath.Join(marks, name)); err == nil {
+			t.Fatalf("the reuse check ran the work tree's %s program, with %d bytes of environment", name, len(env))
+		}
+	}
+}
+
+func TestTheReuseChecksGitGetsNoServerVariableAStageIsNotPassed(t *testing.T) {
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("no git on this machine")
+	}
+	bin, seen := t.TempDir(), t.TempDir()
+	script := "#!/bin/sh\ncase \" $* \" in\n*\" status \"*) env > " + seen + "/status.$$ ;;\n*\" rev-parse \"*) env > " + seen + "/rev-parse.$$ ;;\nesac\nexec " + real + " \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("KIPP_TEST_SERVER_ONLY", "not for a stage")
+	h := newHarness(t, map[string]string{"t": plantedTreeJob(t.TempDir())})
+	b := h.wait(t, h.trigger(t, "t").ID)
+	if b.Status != store.Success {
+		t.Fatalf("%s: %q", b.Status, h.log(t, b, "gate"))
+	}
+	dumps, err := filepath.Glob(filepath.Join(seen, "*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	asked := map[string]bool{}
+	for _, p := range dumps {
+		env, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		what, _, _ := strings.Cut(filepath.Base(p), ".")
+		asked[what] = true
+		if strings.Contains(string(env), "KIPP_TEST_SERVER_ONLY") {
+			t.Fatalf("git %s was given the server's own variable", what)
+		}
+		if !strings.Contains(string(env), "GIT_TERMINAL_PROMPT=0") {
+			t.Fatalf("git %s may prompt: %s", what, env)
+		}
+	}
+	if !asked["status"] || !asked["rev-parse"] {
+		t.Fatalf("the reuse check asked git %v, want status and rev-parse", asked)
+	}
+}
+
+func TestAFingerprintCommandRunsInTheServersShell(t *testing.T) {
+	bin := t.TempDir()
+	used := filepath.Join(bin, "used")
+	shell := filepath.Join(bin, "shell")
+	if err := os.WriteFile(shell, []byte("#!/bin/sh\necho \"$2\" >> "+used+"\nexec sh \"$@\"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	h := newHarness(t, map[string]string{"t": "name: t\nfingerprint: ['echo tools-1']\nstages:\n  a: {run: 'true'}\n"},
+		func(o *Options) { o.Shell = shell })
+	b := h.wait(t, h.trigger(t, "t").ID)
+	if b.Status != store.Success {
+		t.Fatalf("%s: %s", b.Status, h.log(t, b, "prepare"))
+	}
+	if got, _ := os.ReadFile(used); string(got) != "echo tools-1\n" {
+		t.Fatalf("the server's shell ran %q, want the fingerprint command", got)
+	}
+}
+
+func gitReaching(t *testing.T, url, repo string) (asked string) {
+	t.Helper()
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("no git on this machine")
+	}
+	bin := t.TempDir()
+	asked = filepath.Join(bin, "asked")
+	script := "#!/bin/sh\necho \"$*\" >> " + asked + "\n" +
+		"if [ \"$GIT_CONFIG_KEY_0\" = 'url." + url + ".insteadOf' ]; then export GIT_CONFIG_KEY_0='url.file://" + repo + ".insteadOf'; fi\n" +
+		"exec " + real + " \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("GIT_CONFIG_COUNT", "")
+	return asked
+}
+
+func TestAPullRequestsMergeLeavesNoCredentialOfTheCloneURLInTheWorkspace(t *testing.T) {
+	const url, shown = "https://ci-bot:pw=of-the-bot@git.invalid/acme/site.git", "https://git.invalid/acme/site.git"
+	r, base, head := prRepo(t, treeStages)
+	asked := gitReaching(t, url, r.dir)
+	dir := t.TempDir()
+	var said bytes.Buffer
+	gotBase, gotHead, err := gitMerge(context.Background(), dir, url, "main", "", head, &said)
+	if err != nil || gotBase != base || gotHead != head {
+		t.Fatalf("%q %q %v, want the merge of %s into %s: %s", gotBase, gotHead, err, head, base, said.String())
+	}
+	for _, name := range []string{"base.txt", "head.txt", "shared.txt"} {
+		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+			t.Fatalf("the merge checked out no %s: %v", name, err)
+		}
+	}
+	if found, _ := exec.Command("grep", "-rlE", "of-the-bot|ci-bot", dir).Output(); len(found) > 0 {
+		t.Fatalf("the clone URL's credentials are kept in:\n%s", found)
+	}
+	if out, err := exec.Command("git", "-C", dir, "remote", "get-url", "origin").Output(); err != nil || strings.TrimSpace(string(out)) != shown {
+		t.Fatalf("origin is %q (%v), want %s", out, err, shown)
+	}
+	data, _ := os.ReadFile(asked)
+	if !strings.Contains(string(data), "remote add origin "+shown+"\n") || strings.Contains(string(data), "of-the-bot") {
+		t.Fatalf("git was asked for the remote with its credentials, or on its command line: %s", data)
+	}
+}
+
+func TestAStageThatPrintsTheCloneURLsCredentialsHasThemMasked(t *testing.T) {
+	stages := "stages:\n  s: {run: 'echo token pw-of-the-bot of ci-bot-token'}\n"
+	clone := func(_ context.Context, dir, _, _ string, _ io.Writer) error {
+		return os.WriteFile(filepath.Join(dir, ".kipp.yml"), []byte(stages), 0o600)
+	}
+	head := func(context.Context, string) (string, error) { return "0123456789abcdef0123456789abcdef01234567", nil }
+	t.Run("a source job", func(t *testing.T) {
+		h := newHarness(t, map[string]string{
+			"src": "name: src\nsource: {repo: 'https://ci-bot:pw-of-the-bot@git.example.com/o/r.git', ref: main, path: .kipp.yml}\n",
+		}, func(o *Options) { o.Clone, o.Head = clone, head })
+		b := h.wait(t, h.trigger(t, "src").ID)
+		if log := h.log(t, b, "s"); b.Status != store.Success || strings.Contains(log, "pw-of-the-bot") || !strings.Contains(log, "of ci-bot-token") {
+			t.Fatalf("%s: the stage's log %q", b.Status, log)
+		}
+	})
+	t.Run("a child of a multibranch job", func(t *testing.T) {
+		h := newHarness(t, map[string]string{"site": parentFile("https://ci-bot-token@git.example.com/acme/site.git", "")},
+			func(o *Options) { o.Clone, o.Head = clone, head })
+		h.withChildren(t, config.ChildRecord{Key: "main", Kind: config.KindBranch, Branch: "main"})
+		b := h.wait(t, h.trigger(t, "site.main").ID)
+		if log := h.log(t, b, "s"); b.Status != store.Success || strings.Contains(log, "ci-bot-token") || !strings.Contains(log, "token pw-of-the-bot of") {
+			t.Fatalf("%s: the stage's log %q", b.Status, log)
+		}
+	})
+}
+
+func TestAJunitReportThatCannotBeReadCountsAsFailedTestsWhereTestsFailedIsSet(t *testing.T) {
+	const broken = "mkdir -p r; echo '<testsuite name=\"g\"><testcase name=\"ok\"/>' > r/x.xml"
+	cases := []struct {
+		name, extra string
+		want        store.StageStatus
+		line        string
+	}{
+		{"ends failed", "    tests_failed: failed\n", store.StageFailed, "the stage ends failed (tests_failed)"},
+		{"ends unstable", "    tests_failed: unstable\n", store.StageUnstable, "the stage ends unstable (tests_failed)"},
+		{"is only said without tests_failed", "", store.StageSuccess, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			h := newHarness(t, map[string]string{"t": testsFailedJob(broken, c.extra)})
+			b := h.wait(t, h.trigger(t, "t").ID)
+			log := h.log(t, b, "a")
+			if a := h.stages(t, b.ID)["a"]; a.Status != c.want {
+				t.Fatalf("stage %s, want %s: %s", a.Status, c.want, log)
+			}
+			if !strings.Contains(log, "kipp: junit: r/x.xml: ") {
+				t.Fatalf("the log does not say which report could not be read: %q", log)
+			}
+			if c.line != "" && !strings.Contains(log, "kipp: a junit report could not be read, "+c.line) {
+				t.Fatalf("no %q in %q", c.line, log)
+			}
+			if c.line == "" && strings.Contains(log, "tests_failed") {
+				t.Fatalf("a line about tests_failed: %q", log)
+			}
+		})
+	}
 }

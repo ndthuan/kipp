@@ -534,7 +534,7 @@ func TestTheSecretsFormTakesTheLargestValueEvenPercentEncoded(t *testing.T) {
 	eq(t, "one byte more", res.StatusCode, http.StatusBadRequest)
 
 	res, _ = e.form(t, admin, "/admin/users", url.Values{"name": {"carol"}, "pad": {strings.Repeat("+", maxForm)}})
-	eq(t, "another form over its limit", res.StatusCode, http.StatusForbidden)
+	eq(t, "another form over its limit", res.StatusCode, http.StatusRequestEntityTooLarge)
 	if _, err := e.st.UserByName(context.Background(), "carol"); err == nil {
 		t.Fatal("carol was added from a form over the limit")
 	}

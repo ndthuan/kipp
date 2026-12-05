@@ -18,10 +18,14 @@ func Free(dir string) (uint64, bool) {
 // Space is Free and the size of the disk; false when they cannot be told.
 func Space(dir string) (free, total uint64, ok bool) {
 	var st syscall.Statfs_t
-	if err := syscall.Statfs(dir, &st); err != nil || st.Bsize <= 0 {
+	if err := syscall.Statfs(dir, &st); err != nil {
 		return 0, 0, false
 	}
-	return mul(st.Bavail, uint64(st.Bsize)), mul(st.Blocks, uint64(st.Bsize)), true
+	size := blockSize(&st)
+	if size <= 0 {
+		return 0, 0, false
+	}
+	return mul(st.Bavail, uint64(size)), mul(st.Blocks, uint64(size)), true
 }
 
 func mul(a, b uint64) uint64 {

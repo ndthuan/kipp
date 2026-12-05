@@ -172,7 +172,7 @@ func parseServeFlags(args []string, stderr io.Writer) (*serveFlags, error) {
 	fs.StringVar(&f.jobPolicy, "job-policy", "", "`program` run as `<program> <dir>` on the job set a change through kipp would leave, in a temporary directory, with KIPP_POLICY_JOB, KIPP_POLICY_CHANGE and KIPP_POLICY_AUTHOR set; any exit but 0, a failure to start or the timeout refuses the change (default none)")
 	fs.DurationVar(&f.jobPolicyTimeout, "job-policy-timeout", jobstore.DefaultPolicyTimeout, "how long --job-policy may run before it refuses the change")
 	jobEdits := fs.String("job-edits", string(jobstore.Store), "what a job created, changed or deleted through kipp does: `store` keeps it in the database, files writes its file in --jobs, off refuses it")
-	fs.StringVar(&f.listen, "listen", "127.0.0.1:8085", "`address` to listen on, in plain HTTP")
+	fs.StringVar(&f.listen, "listen", launch.DefaultListen, "`address` to listen on, in plain HTTP")
 	fs.IntVar(&f.flakyQuiet, "flaky-quiet", overview.DefaultQuiet, "newest finished builds that, all green, take a job out of the front page's Flaky section whatever its flips; 0 never does")
 	fs.IntVar(&f.flakyFlips, "flaky-flips", overview.DefaultFlips, "changes of colour among a job's last 20 builds that make it flaky on the front page, at least 5 builds being needed; 0 hides the section")
 	fs.StringVar(&f.baseURL, "base-url", "", "`URL` stages see as KIPP_URL (default http://<listen>); commit statuses link to builds under it only when it is given")
@@ -373,6 +373,7 @@ var listen = net.Listen
 
 type server struct {
 	f            *serveFlags
+	hup          chan os.Signal
 	log          *slog.Logger
 	key          []byte
 	unset        []byte
@@ -423,6 +424,7 @@ func serve(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	s := &server{f: f, args: args, log: slog.New(slog.NewTextHandler(stderr, nil))}
 	launch.Run(s.log, f.data, version.Version, args)
+	defer s.hearReloads()()
 	ln, err := s.open(ctx)
 	if err != nil {
 		return fail(stderr, "serve", err)
@@ -533,15 +535,6 @@ func (s *server) openData(ctx context.Context) (net.Listener, error) {
 	if s.lock, err = lockData(s.f.data); err != nil {
 		return nil, err
 	}
-	if s.key, err = secretbox.LoadOrCreateKey(filepath.Join(s.f.data, keyFile)); err != nil {
-		return nil, err
-	}
-	if s.unset, err = secretbox.Seal(s.key, unsetName, make([]byte, unsetSize)); err != nil {
-		return nil, err
-	}
-	if s.deviceKey, err = secretbox.LoadOrCreateKey(filepath.Join(s.f.data, deviceKeyFile)); err != nil {
-		return nil, err
-	}
 	migrated, merr := state.MarkMigrating(s.f.data)
 	if merr != nil {
 		s.log.Warn("not marking the migration for the launcher", "err", merr)
@@ -552,7 +545,25 @@ func (s *server) openData(ctx context.Context) (net.Listener, error) {
 		return nil, err
 	}
 	logUpgrade(s.log, s.st.Upgrade())
+	if err := s.openKeys(ctx); err != nil {
+		return nil, err
+	}
+	if err := s.checkSSHKey(ctx); err != nil {
+		return nil, err
+	}
 	return s.listen(ctx)
+}
+
+func (s *server) openKeys(ctx context.Context) error {
+	var err error
+	if s.key, err = sealingKey(ctx, s.st, s.f.data); err != nil {
+		return err
+	}
+	if s.unset, err = secretbox.Seal(s.key, unsetName, make([]byte, unsetSize)); err != nil {
+		return err
+	}
+	s.deviceKey, err = secretbox.LoadOrCreateKey(filepath.Join(s.f.data, deviceKeyFile))
+	return err
 }
 
 func logUpgrade(log *slog.Logger, up store.Upgrade) {
@@ -618,7 +629,7 @@ func (s *server) listen(ctx context.Context) (net.Listener, error) {
 		return nil, err
 	}
 	s.d = dispatch.New(s.st, runner.Local{Shell: s.f.shell}, dispatch.Options{
-		DataDir: s.f.data, Executors: executors, RunsNoStages: s.f.executors == 0,
+		DataDir: s.f.data, Shell: s.f.shell, Executors: executors, RunsNoStages: s.f.executors == 0,
 		BaseURL: s.f.baseURL, TimeZone: s.f.zone,
 		Secrets: s.secrets, Retain: retain.Job, Logger: s.log, PassEnv: s.f.passEnv,
 		Hub: s.hub, Engines: s.pool, DefaultRunsOn: s.f.defaultRunsOn, RunnerEnv: s.f.runnerEnv,
@@ -647,20 +658,34 @@ func (s *server) listen(ctx context.Context) (net.Listener, error) {
 	return ln, nil
 }
 
+func (s *server) standing(ctx context.Context, hash string) (*runnerhub.Identity, error) {
+	a, err := s.st.RunnerByTokenHash(ctx, hash)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	id := identityOf(a)
+	return &id, nil
+}
+
+func (s *server) checkSSHKey(ctx context.Context) error {
+	probe := &store.Engine{SSHKey: s.f.sshKey}
+	open := enginepool.StoreOpener(s.st, func(name string, sealed []byte) ([]byte, error) { return openSecret(s.key, name, sealed) })
+	if err := enginepool.CheckSecrets(ctx, probe, open); err != nil {
+		return refused("--ssh-key: " + err.Error())
+	}
+	return nil
+}
+
 func (s *server) places() {
 	if s.f.runnerURL == "" {
 		s.f.runnerURL = s.f.baseURL
 	}
 	s.hub = runnerhub.New(runnerhub.Options{
 		Version: version.Version, Log: s.log,
-		Standing: func(ctx context.Context, hash string) (*runnerhub.Identity, error) {
-			a, err := s.st.RunnerByTokenHash(ctx, hash)
-			if err != nil {
-				return nil, err
-			}
-			id := identityOf(a)
-			return &id, nil
-		},
+		Standing: s.standing,
 		Seen: func(ctx context.Context, id int64, os, arch, version string, at time.Time) {
 			if err := s.st.SetRunnerSeenID(ctx, id, at, os, arch, version); err != nil && !errors.Is(err, store.ErrNotFound) {
 				s.log.Warn("recording a runner's connect", "runner", id, "err", err)
@@ -729,6 +754,14 @@ func (s *server) secrets(ctx context.Context, names []string) (map[string]dispat
 }
 
 func (s *server) refuseEngineSecrets(ctx context.Context, names []string) error {
+	if len(names) == 0 {
+		return nil
+	}
+	for _, u := range enginepool.SecretUses(&store.Engine{SSHKey: s.f.sshKey}) {
+		if slices.Contains(names, u.Name) {
+			return fmt.Errorf("secret %s is what the server's --ssh-key reads; no stage is given it", u.Name)
+		}
+	}
 	es, err := s.st.Engines(ctx)
 	if err != nil {
 		return err
@@ -972,12 +1005,10 @@ func (s *server) run(ctx context.Context, ln net.Listener, stdout io.Writer) int
 		IdleTimeout:       idleTimeout,
 		ErrorLog:          slog.NewLogLogger(s.log.Handler(), slog.LevelWarn),
 	}
-	hup := make(chan os.Signal, 1)
-	signal.Notify(hup, syscall.SIGHUP)
-	defer signal.Stop(hup)
+	defer s.hearReloads()()
 	var wg sync.WaitGroup
-	s.startWork(work, hup, &wg)
-	failed := make(chan error, 2)
+	s.startWork(work, s.hup, &wg)
+	failed := make(chan error, 3)
 	go func() { failed <- srv.Serve(ln) }()
 	wg.Go(func() { s.hooks.Replay(work) })
 	runnerSrv := s.serveRunners(failed)
@@ -1098,6 +1129,15 @@ func (s *server) runnerMux() http.Handler {
 	mux.Handle(cache.Prefix, s.cache.Handler())
 	mux.Handle("/", problem.NotFoundHandler())
 	return mux
+}
+
+func (s *server) hearReloads() (stop func()) {
+	if s.hup != nil {
+		return func() {}
+	}
+	s.hup = make(chan os.Signal, 1)
+	signal.Notify(s.hup, syscall.SIGHUP)
+	return func() { signal.Stop(s.hup) }
 }
 
 func (s *server) startWork(work context.Context, hup <-chan os.Signal, wg *sync.WaitGroup) {

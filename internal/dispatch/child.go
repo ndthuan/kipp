@@ -8,7 +8,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"slices"
 	"strconv"
 
 	"github.com/ndthuan/kipp/internal/config"
@@ -63,10 +62,8 @@ func childRef(b *store.Build, job *config.Job) string {
 
 func (d *Dispatcher) cloneChild(ctx context.Context, b *store.Build, job *config.Job, e *buildEnv, secrets map[string]Secret) (*config.StageFile, error) {
 	mb := job.Multibranch
-	masked := *e
-	masked.secrets = append(slices.Clip(e.secrets), config.URLCredentials(mb.Clone)...)
 	var built, base string
-	err := d.logged(b, config.CloneLog, &masked, func(out io.Writer) error {
+	err := d.logged(b, config.CloneLog, e, func(out io.Writer) error {
 		var err error
 		built, base, err = d.checkout(ctx, b, job, e.workspace, out)
 		return err

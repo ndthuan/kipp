@@ -6,13 +6,11 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"path/filepath"
 	"strings"
 
 	"github.com/ndthuan/kipp/internal/api"
 	"github.com/ndthuan/kipp/internal/config"
 	"github.com/ndthuan/kipp/internal/enginepool"
-	"github.com/ndthuan/kipp/internal/secretbox"
 	"github.com/ndthuan/kipp/internal/store"
 )
 
@@ -89,7 +87,9 @@ func engineAdd(ctx context.Context, st *store.Store, name string, ef *engineFlag
 	if err := ef.apply(ctx, st, e); err != nil {
 		return err
 	}
-	if err := st.PutEngine(ctx, *e); err != nil {
+	if err := st.AddEngine(ctx, *e); errors.Is(err, store.ErrNameTaken) {
+		return refused("an engine called " + name + " is there already: kipp engine set changes it")
+	} else if err != nil {
 		return err
 	}
 	return record(ctx, st, "engine.add", name, api.EngineDetail(e))
@@ -105,7 +105,9 @@ func engineSet(ctx context.Context, st *store.Store, name string, ef *engineFlag
 	if err := ef.apply(ctx, st, e); err != nil {
 		return err
 	}
-	if err := st.PutEngine(ctx, *e); err != nil {
+	if err := st.UpdateEngine(ctx, *e); errors.Is(err, store.ErrNotFound) {
+		return fmt.Errorf("no engine called %s", name)
+	} else if err != nil {
 		return err
 	}
 	return record(ctx, st, "engine.set", name, api.EngineDetail(e))
@@ -144,7 +146,7 @@ func (ef *engineFlags) checkSecrets(ctx context.Context, st *store.Store, e *sto
 		return nil
 	}
 	open := enginepool.StoreOpener(st, func(name string, sealed []byte) ([]byte, error) {
-		key, err := secretbox.LoadOrCreateKey(filepath.Join(ef.data, keyFile))
+		key, err := sealingKey(ctx, st, ef.data)
 		if err != nil {
 			return nil, err
 		}

@@ -20,6 +20,7 @@ import (
 
 	"github.com/ndthuan/kipp/internal/config"
 	"github.com/ndthuan/kipp/internal/dispatch"
+	"github.com/ndthuan/kipp/internal/github"
 	"github.com/ndthuan/kipp/internal/index"
 	"github.com/ndthuan/kipp/internal/problem"
 	"github.com/ndthuan/kipp/internal/route"
@@ -30,7 +31,7 @@ const maxBody = 25 << 20
 
 // SecretName is the secret a job's webhook is signed with.
 func SecretName(job string) string {
-	return "GITHUB_WEBHOOK_" + strings.NewReplacer("-", "_", ".", "_").Replace(strings.ToUpper(job))
+	return config.WebhookSecret(job)
 }
 
 // AppSecretName is the secret a GitHub App's webhook is signed with, named
@@ -198,6 +199,10 @@ func (h *hook) handleJob(w http.ResponseWriter, r *http.Request, name, event str
 	}
 	if job.IsOwner() {
 		h.owner(w, r, name, event, body)
+		return
+	}
+	if job.Triggers.Webhook == nil {
+		writeJSON(w, http.StatusOK, map[string]string{"ignored": "job " + name + " has no webhook trigger"})
 		return
 	}
 	p, why, bad := parse(job.Triggers.Webhook, event, body)
@@ -416,13 +421,7 @@ func watched(hook *config.Webhook, ref string, p *pushed) (what, ignored string)
 	return "", ref + " is neither a branch nor a tag"
 }
 
-func commitID(s string) bool {
-	if len(s) != 40 && len(s) != 64 {
-		return false
-	}
-	_, err := hex.DecodeString(s)
-	return err == nil
-}
+func commitID(s string) bool { return github.CommitID(strings.ToLower(s)) }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
 	w.Header().Set("Content-Type", "application/json")

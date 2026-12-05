@@ -37,6 +37,29 @@ func (s *Store) PutEngine(ctx context.Context, e Engine) error {
 	return err
 }
 
+// AddEngine adds an engine, or is ErrNameTaken when one has that name.
+func (s *Store) AddEngine(ctx context.Context, e Engine) error {
+	labels, err := labelsJSON(e.Labels)
+	if err != nil {
+		return err
+	}
+	now := ts(time.Now())
+	return added(s.db.ExecContext(ctx, `INSERT INTO engines (`+engineCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(name) DO NOTHING`, e.Name, e.Kind, e.URL, labels, e.Max, e.Enabled, e.TLSCA, e.TLSCert, e.TLSKey, e.SSHKey, now, now))
+}
+
+// UpdateEngine replaces the engine of e's name, or is ErrNotFound when it
+// is gone.
+func (s *Store) UpdateEngine(ctx context.Context, e Engine) error {
+	labels, err := labelsJSON(e.Labels)
+	if err != nil {
+		return err
+	}
+	return requireChange(s.db.ExecContext(ctx, `UPDATE engines SET kind = ?, url = ?, labels = ?, max = ?, enabled = ?, tls_ca = ?, tls_cert = ?,
+		tls_key = ?, ssh_key = ?, updated_at = ? WHERE name = ?`,
+		e.Kind, e.URL, labels, e.Max, e.Enabled, e.TLSCA, e.TLSCert, e.TLSKey, e.SSHKey, ts(time.Now()), e.Name))
+}
+
 // Engine by name.
 func (s *Store) Engine(ctx context.Context, name string) (*Engine, error) {
 	e, err := scanEngine(s.db.QueryRowContext(ctx, `SELECT `+engineCols+` FROM engines WHERE name = ?`, name))

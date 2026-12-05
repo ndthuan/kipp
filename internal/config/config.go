@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"path"
 	"path/filepath"
@@ -566,6 +567,22 @@ func (j *Job) setMultibranch(f *multibranchFile, hasStages bool) error {
 	return j.checkMultibranch(hasStages)
 }
 
+func (j *Job) setSource() error {
+	if j.Source.Repo == "" || j.Source.Path == "" {
+		return errors.New("source: repo and path")
+	}
+	if !filepath.IsLocal(j.Source.Path) {
+		return fmt.Errorf("source.path %q leaves the repository", j.Source.Path)
+	}
+	if j.Source.Ref == "" {
+		j.Source.Ref = "main"
+	}
+	if j.Workdir != "" && !filepath.IsLocal(j.Workdir) {
+		return fmt.Errorf("workdir %q: with source it is a path inside the clone, like ci or services/api", j.Workdir)
+	}
+	return nil
+}
+
 func (j *Job) setStages(o ordered[Stage]) error {
 	if j.Multibranch != nil || j.Owner != nil {
 		return nil
@@ -574,16 +591,7 @@ func (j *Job) setStages(o ordered[Stage]) error {
 		return errors.New("exactly one of stages, source, multibranch and owner")
 	}
 	if j.Source != nil {
-		if j.Source.Repo == "" || j.Source.Path == "" {
-			return errors.New("source: repo and path")
-		}
-		if j.Source.Ref == "" {
-			j.Source.Ref = "main"
-		}
-		if j.Workdir != "" && !filepath.IsLocal(j.Workdir) {
-			return fmt.Errorf("workdir %q: with source it is a path inside the clone, like ci or services/api", j.Workdir)
-		}
-		return nil
+		return j.setSource()
 	}
 	stages, err := toStages(o)
 	if err != nil {
@@ -729,6 +737,8 @@ func (r *RetryCount) UnmarshalYAML(n *yaml.Node) error {
 
 func (s *Stage) checkTestsFailed() error {
 	switch {
+	case s.Junit != "" && !fs.ValidPath(s.Junit):
+		return fmt.Errorf("stage %s: junit %q leaves the stage's directory", s.Name, s.Junit)
 	case s.TestsFailed == "":
 		return nil
 	case s.TestsFailed != "unstable" && s.TestsFailed != "failed":

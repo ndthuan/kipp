@@ -57,8 +57,21 @@ func cmdRunner(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	return onStore("runner", *data, fs.Usage, stderr, runnerAction(positional, af, stdout))
 }
 
+var runnerSwitches = []string{"disable", "enable"}
+
 func isRunnerAdmin(args []string) bool {
-	return slices.ContainsFunc(args, func(a string) bool { return slices.Contains(runnerAdmin, a) })
+	value := false
+	for _, a := range args {
+		switch {
+		case value:
+			value = false
+		case strings.HasPrefix(a, "-"):
+			value = !strings.Contains(a, "=") && !slices.Contains(runnerSwitches, strings.TrimLeft(a, "-"))
+		case slices.Contains(runnerAdmin, a):
+			return true
+		}
+	}
+	return false
 }
 
 type runnerFlags struct {
@@ -104,7 +117,9 @@ func runnerAdd(ctx context.Context, st *store.Store, name string, af runnerFlags
 		return err
 	}
 	a.TokenHash = hash
-	if err := st.PutRunner(ctx, *a); err != nil {
+	if err := st.AddRunner(ctx, *a); errors.Is(err, store.ErrNameTaken) {
+		return refused("a runner called " + name + " is there already: kipp runner set changes it")
+	} else if err != nil {
 		return err
 	}
 	say(stdout, "token for runner %s, shown once:\n%s", name, plain)
@@ -195,16 +210,14 @@ func (af runnerFlags) apply(a *store.Runner) error {
 }
 
 func runnerToken(ctx context.Context, st *store.Store, name string, stdout io.Writer) error {
-	a, err := findRunner(ctx, st, name)
-	if err != nil {
+	if _, err := findRunner(ctx, st, name); err != nil {
 		return err
 	}
 	plain, hash, err := auth.NewRunnerToken()
 	if err != nil {
 		return err
 	}
-	a.TokenHash = hash
-	if err := st.PutRunner(ctx, *a); err != nil {
+	if err := st.SetRunnerToken(ctx, name, hash); err != nil {
 		return err
 	}
 	say(stdout, "token for runner %s, shown once:\n%s", name, plain)

@@ -333,3 +333,50 @@ func TestAnRunnerThatStartsRemovesTheSecretFilesADeadOneLeft(t *testing.T) {
 		t.Fatal("the secret files are inside the workdir")
 	}
 }
+
+// A done the server took but whose answer was lost is said again, and the
+// 204 it then gets is no stage the server forgot: the build's workspace,
+// which its later stages share, stays.
+func TestADoneAnsweredOnlyWhenSaidAgainKeepsTheBuildsWorkspace(t *testing.T) {
+	var claims, dones atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == runnerproto.ConnectPath:
+			_ = json.NewEncoder(w).Encode(runnerproto.ConnectResponse{Name: "box", Executors: 1, Heartbeat: time.Hour})
+		case r.URL.Path == runnerproto.ClaimPath:
+			claim := runnerproto.Claim{}
+			if claims.Add(1) == 1 {
+				claim.Assignment = &runnerproto.Assignment{ID: "x", Job: "j", Number: 1, Stage: "s", Command: "echo x > f", Workspace: "j/1"}
+			} else {
+				<-r.Context().Done()
+			}
+			_ = json.NewEncoder(w).Encode(claim)
+		case strings.HasSuffix(r.URL.Path, runnerproto.LogSuffix):
+			_, _ = io.Copy(io.Discard, r.Body)
+			w.WriteHeader(http.StatusNoContent)
+		case strings.HasSuffix(r.URL.Path, runnerproto.ControlSuffix):
+			<-r.Context().Done()
+		case strings.HasSuffix(r.URL.Path, runnerproto.DoneSuffix):
+			if dones.Add(1) == 1 {
+				panic(http.ErrAbortHandler)
+			}
+			w.WriteHeader(http.StatusNoContent)
+		}
+	}))
+	defer srv.Close()
+	dir := t.TempDir()
+	ctx, cancel := context.WithCancel(context.Background())
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		_ = Run(ctx, Config{URL: srv.URL, Token: "kippa_x", Workdir: dir, Version: "v", Log: slog.New(slog.DiscardHandler), Retry: 10 * time.Millisecond})
+	}()
+	defer func() { cancel(); <-ended }()
+	waitfor.Until(t, "the stage is over on the runner, which claims the next", func() bool { return claims.Load() > 1 })
+	if dones.Load() != 2 {
+		t.Fatalf("done was said %d times, want twice", dones.Load())
+	}
+	if _, err := os.Stat(filepath.Join(dir, "j", "1", "f")); err != nil {
+		t.Fatalf("the build's workspace went with a done that was taken: %v", err)
+	}
+}

@@ -48,8 +48,9 @@ func (s *Service) AddUser(ctx context.Context, u *store.User, sess *store.Sessio
 	if err := auth.CheckUserName(name); err != nil {
 		return "", fmt.Errorf("%w: %w", ErrBadInput, err)
 	}
+	taken := fmt.Errorf("%w: user %q already exists", ErrConflict, name)
 	if _, err := s.deps.Store.UserByName(ctx, name); err == nil {
-		return "", fmt.Errorf("%w: user %q already exists", ErrConflict, name)
+		return "", taken
 	} else if !errors.Is(err, store.ErrNotFound) {
 		return "", err
 	}
@@ -57,7 +58,9 @@ func (s *Service) AddUser(ctx context.Context, u *store.User, sess *store.Sessio
 	if err != nil {
 		return "", err
 	}
-	if _, err := s.deps.Store.CreateUser(ctx, name, hash, admin); err != nil {
+	if _, err := s.deps.Store.CreateUser(ctx, name, hash, admin); errors.Is(err, store.ErrNameTaken) {
+		return "", taken
+	} else if err != nil {
 		return "", err
 	}
 	role := "user"
@@ -319,13 +322,19 @@ func (in SecretInput) sealed(seal func(name string, plain []byte) ([]byte, error
 
 // SetSecretOf seals the secret and stores it, in place of one set before,
 // whatever its kind was. Builds that have started keep the value they
-// started with. Neither the audit nor an error holds a value.
+// started with. One an engine reads its ssh key or a TLS file from is set
+// again only as a file secret that is such a key or certificate, else it
+// is ErrBadInput and the secret stays as it was. Neither the audit nor an
+// error holds a value.
 func (s *Service) SetSecretOf(ctx context.Context, u *store.User, sess *store.Session, in SecretInput) error {
 	if err := administers(u, sess); err != nil {
 		return err
 	}
 	if err := in.check(); err != nil {
 		return fmt.Errorf("%w: %w", ErrBadInput, err)
+	}
+	if err := s.fitsItsEngines(ctx, in); err != nil {
+		return err
 	}
 	detail := "replaced"
 	if _, err := s.deps.Store.Secret(ctx, in.Name); errors.Is(err, store.ErrNotFound) {
@@ -373,13 +382,17 @@ func (s *Service) SetSecretScopes(ctx context.Context, u *store.User, sess *stor
 	return nil
 }
 
-// DeleteSecret removes the secret name.
+// DeleteSecret removes the secret name. One an engine reads its ssh key or
+// a TLS file from is ErrConflict, naming the engine and the file.
 func (s *Service) DeleteSecret(ctx context.Context, u *store.User, sess *store.Session, name string) error {
 	if err := administers(u, sess); err != nil {
 		return err
 	}
 	if _, err := s.deps.Store.Secret(ctx, name); err != nil {
 		return missing(err)
+	}
+	if err := s.heldByNoEngine(ctx, name); err != nil {
+		return err
 	}
 	if err := s.deps.Store.DeleteSecret(ctx, name); err != nil {
 		return err
@@ -449,7 +462,10 @@ type BuildName struct {
 
 // RerunAfterRestart has the restart quiet waits for stop the named running
 // builds and run them again after the start (dispatch.ChooseRerun), each
-// recorded in the audit, and builds not named are left as they are. With
+// recorded in the audit, and builds not named are left as they are. The
+// whole list is checked before any build of it is chosen, so a list with a
+// build that is unknown or not running, or one sent while the server is
+// not quiet, chooses none. With
 // Restart the server restarts now, but only once nothing else runs or
 // waits, so that no build is lost by it. An admin's, as quiet is.
 func (s *Service) RerunAfterRestart(ctx context.Context, u *store.User, req RerunRequest) (dispatch.QuietState, error) {
@@ -462,12 +478,8 @@ func (s *Service) RerunAfterRestart(ctx context.Context, u *store.User, req Reru
 	}
 	for i, id := range ids {
 		ref, err := s.deps.Dispatch.ChooseRerun(id)
-		if errors.Is(err, dispatch.ErrNotQuiet) || errors.Is(err, dispatch.ErrNotRunning) {
-			n := req.Builds[i]
-			return dispatch.QuietState{}, fmt.Errorf("%w: %s #%d: %w", ErrConflict, n.Job, n.Number, err)
-		}
 		if err != nil {
-			return dispatch.QuietState{}, err
+			return dispatch.QuietState{}, notChosen(req.Builds[i], err)
 		}
 		s.record(ctx, u.Name, "quiet.rerun", fmt.Sprintf("%s #%d", ref.Job, ref.Number), "runs again after the restart")
 	}
@@ -478,18 +490,32 @@ func (s *Service) RerunAfterRestart(ctx context.Context, u *store.User, req Reru
 	return st, s.restart(ctx, u, st)
 }
 
+func notChosen(n BuildName, err error) error {
+	if errors.Is(err, dispatch.ErrNotQuiet) || errors.Is(err, dispatch.ErrNotRunning) {
+		return fmt.Errorf("%w: %s #%d: %w", ErrConflict, n.Job, n.Number, err)
+	}
+	return err
+}
+
 func (s *Service) runningIDs(ctx context.Context, names []BuildName) ([]int64, error) {
 	if len(names) == 0 {
 		return nil, fmt.Errorf("%w: name at least one build", ErrBadInput)
 	}
-	ids := make([]int64, len(names))
+	builds := make([]*store.Build, len(names))
 	for i, n := range names {
 		b, err := s.deps.Store.BuildByNumber(ctx, n.Job, n.Number)
-		if errors.Is(err, store.ErrNotFound) {
-			return nil, ErrNotFound
-		}
 		if err != nil {
-			return nil, err
+			return nil, missing(err)
+		}
+		builds[i] = b
+	}
+	if s.deps.Dispatch.QuietSince().IsZero() {
+		return nil, notChosen(names[0], dispatch.ErrNotQuiet)
+	}
+	ids := make([]int64, len(names))
+	for i, b := range builds {
+		if b.Status != store.Running {
+			return nil, notChosen(names[i], dispatch.ErrNotRunning)
 		}
 		ids[i] = b.ID
 	}

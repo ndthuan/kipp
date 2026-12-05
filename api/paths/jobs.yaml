@@ -61,6 +61,8 @@ post:
       $ref: ../responses/Forbidden.yaml
     "409":
       $ref: ../responses/Conflict.yaml
+    "413":
+      $ref: ../responses/PayloadTooLarge.yaml
     "422":
       $ref: ../responses/JobRefused.yaml
     "500":

@@ -149,12 +149,9 @@ func (s *Service) AddEngine(ctx context.Context, u *store.User, sess *store.Sess
 	if err := enginepool.CheckSecrets(ctx, &e, open); err != nil {
 		return fmt.Errorf("%w: %w", ErrBadInput, err)
 	}
-	if _, err := s.deps.Store.Engine(ctx, e.Name); err == nil {
+	if err := s.deps.Store.AddEngine(ctx, e); errors.Is(err, store.ErrNameTaken) {
 		return fmt.Errorf("%w: an engine called %s is there already", ErrConflict, e.Name)
-	} else if !errors.Is(err, store.ErrNotFound) {
-		return err
-	}
-	if err := s.deps.Store.PutEngine(ctx, e); err != nil {
+	} else if err != nil {
 		return err
 	}
 	s.record(ctx, u.Name, "engine.add", e.Name, EngineDetail(&e))
@@ -176,9 +173,22 @@ func (s *Service) SetEngine(ctx context.Context, u *store.User, sess *store.Sess
 	if err := administersHere(u, sess); err != nil {
 		return err
 	}
-	e, err := s.deps.Store.Engine(ctx, name)
+	e, err := editedEngine(ctx, s.deps.Store, name, ed)
 	if err != nil {
-		return missing(err)
+		return err
+	}
+	if err := keepEngine(ctx, s.deps.Store, e); err != nil {
+		return err
+	}
+	s.record(ctx, u.Name, "engine.set", name, EngineDetail(e))
+	s.placesChanged(ctx)
+	return nil
+}
+
+func editedEngine(ctx context.Context, st *store.Store, name string, ed EngineEdit) (*store.Engine, error) {
+	e, err := st.Engine(ctx, name)
+	if err != nil {
+		return nil, missing(err)
 	}
 	if ed.Labels != nil {
 		e.Labels = ed.Labels
@@ -190,14 +200,13 @@ func (s *Service) SetEngine(ctx context.Context, u *store.User, sess *store.Sess
 		e.Enabled = *ed.Enabled
 	}
 	if err := enginepool.Check(e); err != nil {
-		return fmt.Errorf("%w: %w", ErrBadInput, err)
+		return nil, fmt.Errorf("%w: %w", ErrBadInput, err)
 	}
-	if err := s.deps.Store.PutEngine(ctx, *e); err != nil {
-		return err
-	}
-	s.record(ctx, u.Name, "engine.set", name, EngineDetail(e))
-	s.placesChanged(ctx)
-	return nil
+	return e, nil
+}
+
+func keepEngine(ctx context.Context, st *store.Store, e *store.Engine) error {
+	return missing(st.UpdateEngine(ctx, *e))
 }
 
 // SetEngineEnabled enables an engine or disables it.
@@ -227,17 +236,14 @@ func (s *Service) AddRunner(ctx context.Context, u *store.User, sess *store.Sess
 	if err := runnerhub.CheckRunner(name, labels, executors); err != nil {
 		return "", fmt.Errorf("%w: %w", ErrBadInput, err)
 	}
-	if _, err := s.deps.Store.Runner(ctx, name); err == nil {
-		return "", fmt.Errorf("%w: a runner called %s is there already", ErrConflict, name)
-	} else if !errors.Is(err, store.ErrNotFound) {
-		return "", err
-	}
 	plain, hash, err := auth.NewRunnerToken()
 	if err != nil {
 		return "", err
 	}
 	a := store.Runner{Name: name, Labels: labels, Executors: executors, Enabled: true, TokenHash: hash}
-	if err := s.deps.Store.PutRunner(ctx, a); err != nil {
+	if err := s.deps.Store.AddRunner(ctx, a); errors.Is(err, store.ErrNameTaken) {
+		return "", fmt.Errorf("%w: a runner called %s is there already", ErrConflict, name)
+	} else if err != nil {
 		return "", err
 	}
 	s.record(ctx, u.Name, "runner.add", name, RunnerDetail(&a))
@@ -257,9 +263,19 @@ type RunnerEdit struct {
 
 // EditRunner makes ed on the standing runner called name and keeps it. One
 // no stage could be placed on is refused as ErrBadInput, and nothing kept;
-// a new Name another runner has is ErrConflict. A rename keeps the runner's
-// token, and a runner online stays connected through it.
+// a new Name another runner has is ErrConflict, and a runner removed
+// meanwhile is ErrNotFound and stays removed. The edit never writes the
+// token, so one set meanwhile holds, and a runner online stays connected
+// through a rename.
 func EditRunner(ctx context.Context, st *store.Store, name string, ed RunnerEdit) (*store.Runner, error) {
+	a, err := editedRunner(ctx, st, name, ed)
+	if err != nil {
+		return nil, err
+	}
+	return a, keepRunner(ctx, st, a)
+}
+
+func editedRunner(ctx context.Context, st *store.Store, name string, ed RunnerEdit) (*store.Runner, error) {
 	a, err := st.Runner(ctx, name)
 	if err != nil {
 		return nil, missing(err)
@@ -282,16 +298,15 @@ func EditRunner(ctx context.Context, st *store.Store, name string, ed RunnerEdit
 	if err := runnerhub.CheckRunner(a.Name, a.Labels, a.Executors); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrBadInput, err)
 	}
-	if a.Name != name {
-		err := st.RenameRunner(ctx, name, a.Name)
-		if errors.Is(err, store.ErrNameTaken) {
-			return nil, fmt.Errorf("%w: a runner called %s is there already", ErrConflict, a.Name)
-		}
-		if err != nil {
-			return nil, missing(err)
-		}
+	return a, nil
+}
+
+func keepRunner(ctx context.Context, st *store.Store, a *store.Runner) error {
+	err := st.UpdateRunner(ctx, *a)
+	if errors.Is(err, store.ErrNameTaken) {
+		return fmt.Errorf("%w: a runner called %s is there already", ErrConflict, a.Name)
 	}
-	return a, st.PutRunner(ctx, *a)
+	return missing(err)
 }
 
 // RenamedDetail is RunnerDetail of a runner that was called from before.
@@ -359,20 +374,19 @@ func (s *Service) NewRunnerToken(ctx context.Context, u *store.User, sess *store
 	if err := administers(u, sess); err != nil {
 		return "", err
 	}
-	a, err := s.deps.Store.Runner(ctx, name)
-	if err != nil {
-		return "", missing(err)
-	}
 	plain, hash, err := auth.NewRunnerToken()
 	if err != nil {
 		return "", err
 	}
-	a.TokenHash = hash
-	if err := s.deps.Store.PutRunner(ctx, *a); err != nil {
+	if err := keepToken(ctx, s.deps.Store, name, hash); err != nil {
 		return "", err
 	}
 	s.record(ctx, u.Name, "runner.token", name, "the old token no longer works")
 	return plain, nil
+}
+
+func keepToken(ctx context.Context, st *store.Store, name, hash string) error {
+	return missing(st.SetRunnerToken(ctx, name, hash))
 }
 
 // DeleteRunner removes a standing runner: what it runs fails, and its token

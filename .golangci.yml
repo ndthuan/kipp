@@ -156,7 +156,7 @@ linters:
         text: "G101"
       # Tests whose subject is an engine that names the secret of its key,
       # and that no stage is given it.
-      - path: ^internal/cli/engine_secret_test\.go$
+      - path: ^internal/cli/(engine_secret|review)_test\.go$
         text: "G101"
       # Tests whose subject is a runner's token: who it lets in, and that it
       # never reaches a stage.
@@ -201,7 +201,7 @@ linters:
       # Tests whose subject is a file's mode: a key or a database others can
       # read, a folder that can be entered and not written, an executable
       # stand-in for git.
-      - path: ^internal/(api/apps|cli/serve|dispatch/dispatch|retain/retain|secretbox/secretbox)_test\.go$
+      - path: ^internal/(api/apps|cli/serve|dispatch/dispatch|retain/retain|secretbox/secretbox|tlscert/tlscert|web/forms)_test\.go$
         text: "G302|G306"
       # Tests start the test binary itself (os.Args[0]) as a server, and
       # git on a repo of their own.

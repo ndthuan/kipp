@@ -782,13 +782,13 @@ func TestAStopThatArrivesWhileTheChildIsBeingStartedStillReachesIt(t *testing.T)
 	l, p, data := inPackage(t, "hang", clk)
 	clk.settled = func(c *child) { waitDone(t, c) }
 	l.spawn = func(cmd *exec.Cmd) error {
-		if err := syscall.Kill(os.Getpid(), syscall.SIGHUP); err != nil {
+		if err := syscall.Kill(os.Getpid(), syscall.SIGINT); err != nil {
 			return err
 		}
 		return cmd.Start()
 	}
 	res := l.upgrade(p)
-	if !res.ended || res.code != 128+int(syscall.SIGHUP) {
+	if !res.ended || res.code != 128+int(syscall.SIGINT) {
 		t.Fatalf("%+v", res)
 	}
 	if left, _ := state.ReadPending(data); left == nil || *left != *p {
@@ -796,6 +796,23 @@ func TestAStopThatArrivesWhileTheChildIsBeingStartedStillReachesIt(t *testing.T)
 	}
 	if got := read(t, filepath.Join(data, backup.DBFile)); got != "new database" {
 		t.Fatalf("the backup was restored: %q", got)
+	}
+}
+
+func TestAReloadSignalDoesNotCallOffTheRollbackOfAVersionThatNeverServes(t *testing.T) {
+	clk := newClock(time.Second, nil)
+	l, p, data := inPackage(t, "hang", clk)
+	clk.settled = func(c *child) { waitDone(t, c) }
+	l.spawn = func(cmd *exec.Cmd) error {
+		if err := syscall.Kill(os.Getpid(), syscall.SIGHUP); err != nil {
+			return err
+		}
+		return cmd.Start()
+	}
+	recorded(l)
+	l.upgrade(p)
+	if rej, _ := state.ReadRejected(data); len(rej) != 1 || rej[0] != p.Version {
+		t.Fatalf("rejected %v: a reload was taken for a stop, and the version that never served was not rolled back", rej)
 	}
 }
 

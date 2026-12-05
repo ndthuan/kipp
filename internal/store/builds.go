@@ -478,14 +478,15 @@ func (s *Store) UnkeepBuild(ctx context.Context, id int64) error {
 	return requireChange(s.db.ExecContext(ctx, `UPDATE builds SET kept_by = '', kept_at = NULL WHERE id = ?`, id))
 }
 
-// OldBuilds lists finished builds of a job beyond keepBuilds (the newest kept)
-// or older than keepDays, oldest first. Zero means that rule is off. A build
-// that was kept is never listed and is not one of the newest keepBuilds.
+// OldBuilds lists finished builds of a job beyond keepBuilds (the newest
+// ended ones) or older than keepDays, oldest first. Zero means that rule is
+// off. A build that was kept is never listed and is not one of the newest
+// keepBuilds, and neither is one that has not ended.
 func (s *Store) OldBuilds(ctx context.Context, job string, keepBuilds, keepDays int, now time.Time) ([]int64, error) {
 	var conds []string
 	args := []any{job}
 	if keepBuilds > 0 {
-		conds = append(conds, `id NOT IN (SELECT id FROM builds WHERE job = ? AND kept_at IS NULL ORDER BY id DESC LIMIT ?)`)
+		conds = append(conds, `id NOT IN (SELECT id FROM builds WHERE job = ? AND status NOT IN ('queued','running') AND kept_at IS NULL ORDER BY id DESC LIMIT ?)`)
 		args = append(args, job, keepBuilds)
 	}
 	if keepDays > 0 {

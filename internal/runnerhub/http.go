@@ -33,7 +33,7 @@ func (h *Hub) Routes() []route.Route {
 		row(http.MethodGet, runnerproto.ClaimPath, h.claim),
 		row(http.MethodPost, stages+runnerproto.LogSuffix, h.stageCall(h.log)),
 		row(http.MethodGet, stages+runnerproto.ControlSuffix, h.stageCall(h.control)),
-		row(http.MethodPost, stages+runnerproto.DoneSuffix, h.stageCall(h.done)),
+		row(http.MethodPost, stages+runnerproto.DoneSuffix, h.doneCall),
 		row(http.MethodPut, stages+runnerproto.ArtifactsSuffix, h.stageCall(h.artifacts)),
 		row(http.MethodGet, stages+runnerproto.InputsSuffix+"{stage}", h.stageCall(h.inputs)),
 	}
@@ -65,12 +65,16 @@ func (h *Hub) authed(next func(http.ResponseWriter, *http.Request, Identity)) ht
 			refuse(w, http.StatusUnauthorized, runnerproto.Refusal{Error: "a runner's token"})
 			return
 		}
-		id, ok := h.identify(r.Context(), token)
-		if !ok {
+		id, ok, err := h.identify(r.Context(), token)
+		switch {
+		case err != nil:
+			h.o.Log.Warn("a runner's token could not be looked up", "err", err)
+			refuse(w, http.StatusServiceUnavailable, runnerproto.Refusal{Error: "the runner's token could not be looked up; try again"})
+		case !ok:
 			refuse(w, http.StatusUnauthorized, runnerproto.Refusal{Error: "a runner's token"})
-			return
+		default:
+			next(w, r, id)
 		}
-		next(w, r, id)
 	}
 }
 
@@ -146,7 +150,7 @@ func (h *Hub) claim(w http.ResponseWriter, r *http.Request, id Identity) {
 			return
 		}
 		if claim.Assignment != nil || len(claim.Ended) > 0 {
-			answer(w, claim)
+			h.sendClaim(w, id.who(), claim)
 			return
 		}
 		select {
@@ -155,11 +159,29 @@ func (h *Hub) claim(w http.ResponseWriter, r *http.Request, id Identity) {
 			answer(w, claim)
 			return
 		case <-h.quit:
-			answer(w, claim)
+			refuse(w, http.StatusServiceUnavailable, runnerproto.Refusal{Error: "the server is stopping"})
 			return
 		case <-r.Context().Done():
 			return
 		}
+	}
+}
+
+func (h *Hub) sendClaim(w http.ResponseWriter, who Who, claim runnerproto.Claim) {
+	w.Header().Set("Content-Type", "application/json")
+	err := json.NewEncoder(w).Encode(claim)
+	if err == nil {
+		if err = http.NewResponseController(w).Flush(); errors.Is(err, http.ErrNotSupported) {
+			err = nil
+		}
+	}
+	if err == nil || len(claim.Ended) == 0 {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if c := h.conns[who]; c != nil {
+		c.ended = append(claim.Ended, c.ended...)
 	}
 }
 
@@ -185,14 +207,39 @@ func (h *Hub) take(who Who) (runnerproto.Claim, <-chan struct{}, int) {
 func (h *Hub) stageCall(next func(http.ResponseWriter, *http.Request, *stage)) func(http.ResponseWriter, *http.Request, Identity) {
 	return func(w http.ResponseWriter, r *http.Request, id Identity) {
 		h.mu.Lock()
-		s := h.stages[r.PathValue("id")]
-		mine := s != nil && s.runner == id.who() && s.claimed
+		s := h.claimedBy(r.PathValue("id"), id.who())
 		h.mu.Unlock()
-		if !mine {
-			refuse(w, http.StatusGone, runnerproto.Refusal{Error: "no such stage running on this runner"})
+		if s == nil {
+			gone(w)
 			return
 		}
 		next(w, r, s)
+	}
+}
+
+func (h *Hub) claimedBy(id string, who Who) *stage {
+	if s := h.stages[id]; s != nil && s.runner == who && s.claimed {
+		return s
+	}
+	return nil
+}
+
+func gone(w http.ResponseWriter) {
+	refuse(w, http.StatusGone, runnerproto.Refusal{Error: "no such stage running on this runner"})
+}
+
+func (h *Hub) doneCall(w http.ResponseWriter, r *http.Request, id Identity) {
+	h.mu.Lock()
+	s := h.claimedBy(r.PathValue("id"), id.who())
+	by, said := h.said[r.PathValue("id")]
+	h.mu.Unlock()
+	switch {
+	case s != nil:
+		h.done(w, r, s)
+	case said && by == id.who():
+		w.WriteHeader(http.StatusNoContent)
+	default:
+		gone(w)
 	}
 }
 
@@ -243,7 +290,10 @@ func (h *Hub) done(w http.ResponseWriter, r *http.Request, s *stage) {
 		why = errors.Join(why, fmt.Errorf("the junit and metrics files: %w", err))
 	}
 	h.mu.Lock()
-	s.tries = tries
+	if !s.finished {
+		s.tries = tries
+		h.remember(s.id, s.runner)
+	}
 	h.end(s, code, errors.Join(why, s.keptErr))
 	h.mu.Unlock()
 	w.WriteHeader(http.StatusNoContent)

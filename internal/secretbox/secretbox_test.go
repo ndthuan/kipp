@@ -1,9 +1,11 @@
 package secretbox
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -100,5 +102,29 @@ func TestAKeyFileOpenToOthersIsRefused(t *testing.T) {
 	_, err := LoadOrCreateKey(path)
 	if err == nil || !strings.Contains(err.Error(), "chmod 600") {
 		t.Fatalf("got %v", err)
+	}
+}
+
+func TestFirstStartsAtOnceAllReadTheWholeOfOneKey(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "secret.key")
+	const starts = 64
+	keys := make([][]byte, starts)
+	errs := make([]error, starts)
+	var wg sync.WaitGroup
+	for i := range starts {
+		wg.Go(func() { keys[i], errs[i] = LoadOrCreateKey(path) })
+	}
+	wg.Wait()
+	for i := range starts {
+		if errs[i] != nil {
+			t.Fatalf("start %d: %v", i, errs[i])
+		}
+		if !bytes.Equal(keys[i], keys[0]) {
+			t.Fatalf("start %d read another key", i)
+		}
+	}
+	left, err := os.ReadDir(filepath.Dir(path))
+	if err != nil || len(left) != 1 {
+		t.Fatalf("the key's directory holds %d files, %v", len(left), err)
 	}
 }

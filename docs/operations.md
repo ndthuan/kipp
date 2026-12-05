@@ -381,7 +381,10 @@ metrics keep all of its builds.
 ## Backups
 
 Back up `db.sqlite` and `secret.key` together: neither opens the secrets
-alone. `device.key` need not be backed up: a server that makes a new one
+alone. A server whose `secret.key` is missing while the database holds
+secrets does not start, and makes no new key: put the key back, or remove
+the secrets (`kipp secret unset`, after `kipp engine rm` of an engine that
+reads one) and it starts with a new key. `device.key` need not be backed up: a server that makes a new one
 only takes every browser for a stranger until its next login. Logs and
 artifacts are files under `logs/` and `artifacts/`, and the cache can be
 left out: it fills again.

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ndthuan/kipp/internal/dispatch"
+	"github.com/ndthuan/kipp/internal/runnerhub"
 	"github.com/ndthuan/kipp/internal/store"
 )
 
@@ -26,7 +27,7 @@ type QueueView struct {
 
 // The kinds of RunnerLoad.
 const (
-	KindBuiltIn = "built-in"
+	KindBuiltIn = runnerhub.BuiltIn
 	KindRunner  = "runner"
 	KindEngine  = "engine"
 )
@@ -264,6 +265,9 @@ func (a *API) queue(w http.ResponseWriter, r *http.Request, u *store.User) {
 }
 
 func (a *API) queueEvents(w http.ResponseWriter, r *http.Request, u *store.User) {
+	if headOfStream(w, r) {
+		return
+	}
 	ctx, done, err := a.openStream(r, u, nil)
 	if err != nil {
 		a.fail(w, r, err)

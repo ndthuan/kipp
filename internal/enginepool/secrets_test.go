@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/ndthuan/kipp/internal/config"
+	"github.com/ndthuan/kipp/internal/engine/docker"
 	"github.com/ndthuan/kipp/internal/engine/docker/dockertest"
 	"github.com/ndthuan/kipp/internal/store"
 )
@@ -104,22 +105,13 @@ func TestAnEnginesSecretsAreCheckedOnSaveForBeingThereAFileAndTheRightMaterial(t
 			case c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)):
 				t.Fatalf("%v, want %q", err, c.want)
 			}
+			uses := SecretUses(&c.e)
 			for _, name := range opened {
-				if !slices.Contains(Secrets(&c.e), name) {
+				if !slices.ContainsFunc(uses, func(u SecretUse) bool { return u.Name == name }) {
 					t.Fatalf("opened %s, which the engine does not name", name)
 				}
 			}
 		})
-	}
-}
-
-func TestTheSecretsAnEngineNamesAreListedOnceEach(t *testing.T) {
-	e := &store.Engine{SSHKey: "secret:BOX_KEY", TLSCA: "/etc/ca.pem", TLSCert: "secret:PAIR", TLSKey: "secret:PAIR"}
-	if got := Secrets(e); !slices.Equal(got, []string{"BOX_KEY", "PAIR"}) {
-		t.Fatal(got)
-	}
-	if got := Secrets(&store.Engine{SSHKey: "secret:"}); len(got) != 0 {
-		t.Fatal(got)
 	}
 }
 
@@ -128,5 +120,50 @@ func TestAnOpenErrorOtherThanMissingIsSaidAsItIs(t *testing.T) {
 	err := CheckSecrets(context.Background(), &store.Engine{SSHKey: "secret:BOX_KEY"}, broken)
 	if err == nil || !strings.Contains(err.Error(), "disk on fire") {
 		t.Fatal(err)
+	}
+}
+
+func TestTheFilesAnEngineReadsFromSecretsAreListedSSHKeyFirstThenTheTLSFiles(t *testing.T) {
+	e := &store.Engine{SSHKey: "secret:BOX_KEY", TLSCA: "/etc/ca.pem", TLSCert: "secret:PAIR", TLSKey: "secret:PAIR"}
+	want := []SecretUse{{docker.SSHKey, "BOX_KEY"}, {docker.TLSCert, "PAIR"}, {docker.TLSKey, "PAIR"}}
+	if got := SecretUses(e); !slices.Equal(got, want) {
+		t.Fatal(got)
+	}
+	if got := SecretUses(&store.Engine{SSHKey: "/home/kipp/.ssh/id_engine"}); len(got) != 0 {
+		t.Fatal(got)
+	}
+}
+
+func TestAnEngineStoresNoFileItsURLNeverReads(t *testing.T) {
+	engine := func(url string, set func(*store.Engine)) *store.Engine {
+		e := &store.Engine{Name: "box", Kind: "docker", URL: url, Labels: []string{"linux"}, Max: 1}
+		set(e)
+		return e
+	}
+	tls := func(e *store.Engine) { e.TLSCA, e.TLSCert, e.TLSKey = "secret:CA", "secret:CERT", "secret:KEY" }
+	cases := map[string]struct {
+		e    *store.Engine
+		want string
+	}{
+		"an ssh key on a unix engine": {engine("unix:///var/run/docker.sock", func(e *store.Engine) { e.SSHKey = "secret:BOX_KEY" }), "engine box: ssh key: a unix:// engine reads none"},
+		"an ssh key on a tcp engine":  {engine("tcp://192.0.2.1:2376", func(e *store.Engine) { tls(e); e.SSHKey = "/home/kipp/.ssh/id" }), "engine box: ssh key: a tcp:// engine reads none"},
+		"a tls ca on an ssh engine":   {engine("ssh://me@192.0.2.1", func(e *store.Engine) { e.TLSCA = "secret:CA" }), "engine box: tls ca: an ssh:// engine reads none"},
+		"a tls cert on a unix engine": {engine("unix:///var/run/docker.sock", func(e *store.Engine) { e.TLSCert = "/etc/kipp/cert.pem" }), "engine box: tls cert: a unix:// engine reads none"},
+		"a tls key on an ssh engine":  {engine("ssh://me@192.0.2.1", func(e *store.Engine) { e.SSHKey, e.TLSKey = "secret:BOX_KEY", "secret:KEY" }), "engine box: tls key: an ssh:// engine reads none"},
+		"an ssh engine with its key":  {engine("ssh://me@192.0.2.1", func(e *store.Engine) { e.SSHKey = "secret:BOX_KEY" }), ""},
+		"an ssh engine with no key":   {engine("ssh://me@192.0.2.1", func(*store.Engine) {}), ""},
+		"a tcp engine with its files": {engine("tcp://192.0.2.1:2376", tls), ""},
+		"a unix engine with no files": {engine("unix:///var/run/docker.sock", func(*store.Engine) {}), ""},
+	}
+	for what, c := range cases {
+		t.Run(what, func(t *testing.T) {
+			err := Check(c.e)
+			switch {
+			case c.want == "" && err != nil:
+				t.Fatal(err)
+			case c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)):
+				t.Fatalf("%v, want %q", err, c.want)
+			}
+		})
 	}
 }

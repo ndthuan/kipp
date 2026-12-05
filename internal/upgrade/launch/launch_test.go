@@ -356,6 +356,29 @@ func TestCleanupRemovesOnlyOldBinariesOfLowerVersionsAndNeverPrevious(t *testing
 	}
 }
 
+func TestCleanupRemovesWhatAnInstallThatWasCutShortLeftOnceItIsOld(t *testing.T) {
+	data := t.TempDir()
+	now := time.Now()
+	files := map[string]time.Time{
+		".kipp-v1.2.0.123456": now.Add(-8 * 24 * time.Hour),
+		".kipp-v1.2.0.654321": now.Add(-time.Hour),
+	}
+	for name, mt := range files {
+		p := filepath.Join(state.BinDir(data), name)
+		writeFile(t, p, "x", 0o755)
+		if err := os.Chtimes(p, mt, mt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cleanup(discard(), data, "v1.1.0", now)
+	if _, err := os.Stat(filepath.Join(state.BinDir(data), ".kipp-v1.2.0.123456")); !os.IsNotExist(err) {
+		t.Fatalf("an old half-installed binary stayed: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(state.BinDir(data), ".kipp-v1.2.0.654321")); err != nil {
+		t.Fatalf("a binary that may be being installed now was removed: %v", err)
+	}
+}
+
 func TestCleanupKeepsAnOldBinaryWhenPreviousIsBundled(t *testing.T) {
 	data := t.TempDir()
 	now := time.Now()

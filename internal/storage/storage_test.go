@@ -512,6 +512,27 @@ func TestUnderTheFloorTheCleanRemovesOnlyTheThreeKindsInOrder(t *testing.T) {
 	}
 }
 
+func TestUnderTheFloorAnEmptyJobSetLeavesEveryWorkspaceAlone(t *testing.T) {
+	h := newHarness(t)
+	h.setFree(1 << 20)
+	must(t, os.MkdirAll(filepath.Join(h.data, "workspace", "a", "1"), 0o700))
+	must(t, os.MkdirAll(filepath.Join(h.data, "stage-tmp", "t-old"), 0o700))
+	heal, err := h.svc.Heal(ctx)
+	must(t, err)
+	if len(heal.Steps) != 1 || heal.Steps[0].Kind != HealStageTemp {
+		t.Fatalf("%+v", heal.Steps)
+	}
+	if _, err := os.Stat(filepath.Join(h.data, "workspace", "a", "1")); err != nil {
+		t.Fatalf("a job set with no job in it cost a job its workspace: %v", err)
+	}
+	h.svc.o.Snapshot = nil
+	_, err = h.svc.Heal(ctx)
+	must(t, err)
+	if _, err := os.Stat(filepath.Join(h.data, "workspace", "a", "1")); err != nil {
+		t.Fatalf("a server with no job set cost a job its workspace: %v", err)
+	}
+}
+
 func TestTheCleanStopsOnceTheFloorIsMetAndDoesNothingAboveIt(t *testing.T) {
 	h := newHarness(t)
 	if heal, err := h.svc.Heal(ctx); heal != nil || err != nil {
@@ -558,6 +579,20 @@ func TestRemoveNowTakesAGoneJobsDataAndRefusesAJobWithAFile(t *testing.T) {
 	}
 	if _, err := h.svc.RemoveJob(ctx, "admin", "gone"); !errors.Is(err, ErrNothingLeft) {
 		t.Fatal(err)
+	}
+}
+
+func TestRemoveNowRefusesANameThatIsNotOnePathElementAndWritesNoAudit(t *testing.T) {
+	h := newHarness(t)
+	must(t, os.MkdirAll(filepath.Join(h.data, "logs", "a", "b"), 0o700))
+	must(t, os.WriteFile(filepath.Join(h.data, "logs", "a", "b", "s.log"), []byte("log"), 0o600))
+	for _, name := range []string{"a/b", "..", ".", ""} {
+		if _, err := h.svc.RemoveJob(ctx, "admin", name); !errors.Is(err, ErrBadName) {
+			t.Fatalf("%q: %v", name, err)
+		}
+	}
+	if a := h.lastAudit(t); a != "" {
+		t.Fatalf("a refused name left a row in the audit: %s", a)
 	}
 }
 

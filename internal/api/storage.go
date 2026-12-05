@@ -18,6 +18,8 @@ func storageErr(err error) error {
 	switch {
 	case errors.Is(err, storage.ErrCompactBusy), errors.Is(err, storage.ErrStopped), errors.As(err, &room), errors.Is(err, storage.ErrHasFile):
 		return fmt.Errorf("%w: %w", ErrConflict, err)
+	case errors.Is(err, storage.ErrBadName):
+		return fmt.Errorf("%w: %w", ErrBadInput, err)
 	case errors.Is(err, storage.ErrNothingLeft):
 		return fmt.Errorf("%w: %w", ErrNotFound, err)
 	}

@@ -70,7 +70,7 @@ func (f *fixture) newHub(opts ...func(*Options)) *Hub {
 				c := *id
 				return &c, nil
 			}
-			return nil, errors.New("unknown")
+			return nil, nil
 		}}
 	for _, fn := range opts {
 		fn(&o)

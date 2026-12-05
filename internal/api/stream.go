@@ -62,6 +62,16 @@ func (s *streams) give(user int64) {
 	}
 }
 
+func headOfStream(w http.ResponseWriter, r *http.Request) bool {
+	if r.Method != http.MethodHead {
+		return false
+	}
+	sealed(w)
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.WriteHeader(http.StatusOK)
+	return true
+}
+
 type allowed func(ctx context.Context, u *store.User) error
 
 func (a *API) openStream(r *http.Request, u *store.User, may allowed) (ctx context.Context, done func(), err error) {

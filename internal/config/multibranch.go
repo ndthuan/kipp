@@ -116,7 +116,7 @@ func (f *multibranchFile) multibranch() (*Multibranch, error) {
 	}
 	m.Repo, m.Clone = f.Repo, f.Clone
 	if m.Clone == "" {
-		m.Clone = fmt.Sprintf(defaultCloneFormat, m.Repo)
+		m.Clone = CloneURL(m.Repo)
 	}
 	return m, m.check("multibranch")
 }
@@ -374,6 +374,34 @@ func (j *Job) checkMultibranch(hasStages bool) error {
 		return fmt.Errorf("workdir %q: with multibranch it is a path inside the clone, like ci or services/api", j.Workdir)
 	}
 	return nil
+}
+
+// CloneURL is where a GitHub repo, owner/name, is cloned from when nothing
+// says otherwise.
+func CloneURL(repo string) string { return fmt.Sprintf(defaultCloneFormat, repo) }
+
+// WebhookSecret is the name of the secret the deliveries of GitHub to a
+// job are signed with.
+func WebhookSecret(job string) string {
+	return "GITHUB_WEBHOOK_" + strings.NewReplacer("-", "_", ".", "_").Replace(strings.ToUpper(job))
+}
+
+func checkWebhookSecrets(snap *Snapshot) []error {
+	var errs []error
+	first := map[string]string{}
+	for _, n := range snap.Names {
+		j := snap.Jobs[n]
+		if j.Triggers.Webhook == nil && !j.IsParent() && !j.IsOwner() {
+			continue
+		}
+		secret := WebhookSecret(n)
+		if other, taken := first[secret]; taken {
+			errs = append(errs, fmt.Errorf("%s.yml: its webhook would be signed with %s, the secret of %s; rename one of the two", n, secret, other))
+			continue
+		}
+		first[secret] = n
+	}
+	return errs
 }
 
 func checkChildNames(snap *Snapshot) []error {

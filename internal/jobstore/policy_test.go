@@ -1,14 +1,18 @@
 package jobstore
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/ndthuan/kipp/internal/config"
+	"github.com/ndthuan/kipp/internal/waitfor"
 )
 
 func policyScript(t *testing.T, body string) string {
@@ -145,4 +149,29 @@ func TestAPolicyRefusesAFileNameThatIsNotOneNameInItsDirectory(t *testing.T) {
 	if entries, _ := os.ReadDir(outside); len(entries) != 0 {
 		t.Fatalf("a file was written outside the policy's directory: %v", entries)
 	}
+}
+
+func TestAPolicyStoppedBeforeItEndsLeavesNoChildBehind(t *testing.T) {
+	pidFile := filepath.Join(t.TempDir(), "child.pid")
+	script := "sleep 300 &\necho $! > " + pidFile + ".tmp\nmv " + pidFile + ".tmp " + pidFile + "\nwait"
+	p := &Policy{Path: policyScript(t, script), Timeout: time.Hour, Env: []string{"PATH=" + os.Getenv("PATH")}}
+	stopped, stop := context.WithCancel(ctx)
+	defer stop()
+	done := make(chan error, 1)
+	go func() { done <- p.Run(stopped, config.Files{}, PolicyChange{Kind: ChangeCheck}) }()
+	var pid int
+	waitfor.Until(t, "the policy has started its child", func() bool {
+		data, err := os.ReadFile(pidFile)
+		if err != nil {
+			return false
+		}
+		pid, err = strconv.Atoi(strings.TrimSpace(string(data)))
+		return err == nil
+	})
+	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+	stop()
+	refusedLines(t, <-done)
+	waitfor.Until(t, "the policy's child is gone", func() bool {
+		return errors.Is(syscall.Kill(pid, 0), syscall.ESRCH)
+	})
 }

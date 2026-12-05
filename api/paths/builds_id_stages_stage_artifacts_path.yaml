@@ -35,6 +35,8 @@ get:
           schema:
             type: string
             format: binary
+    "304":
+      description: The file has not changed since the time `If-Modified-Since` gave; no body.
     "401":
       $ref: ../responses/Unauthorized.yaml
     "404":

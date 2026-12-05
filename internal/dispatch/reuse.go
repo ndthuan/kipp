@@ -2,6 +2,7 @@ package dispatch
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -29,7 +30,7 @@ func (d *Dispatcher) takeFingerprint(ctx context.Context, b *store.Build, job *c
 	}
 	outs := make([]string, 0, len(job.Fingerprint))
 	for _, command := range job.Fingerprint {
-		out, err := fingerprintOnce(ctx, e, command)
+		out, err := fingerprintOnce(ctx, cmp.Or(d.opts.Shell, "sh"), e, command)
 		if err != nil {
 			return err
 		}
@@ -51,11 +52,11 @@ func (d *Dispatcher) takeFingerprint(ctx context.Context, b *store.Build, job *c
 	return nil
 }
 
-func fingerprintOnce(ctx context.Context, e *buildEnv, command string) (string, error) {
+func fingerprintOnce(ctx context.Context, shell string, e *buildEnv, command string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, fingerprintTimeout)
 	defer cancel()
 	var out bytes.Buffer
-	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", command)
+	cmd := exec.CommandContext(ctx, shell, "-c", command)
 	cmd.Dir, cmd.Env, cmd.Stdout = e.workspace, e.env, &out
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
@@ -71,7 +72,7 @@ func fingerprintOnce(ctx context.Context, e *buildEnv, command string) (string, 
 }
 
 func (d *Dispatcher) recordTree(ctx context.Context, b *store.Build, dir string) {
-	tree, err := gitTree(ctx, dir)
+	tree, err := gitTree(ctx, d.checkEnv(), dir)
 	if err != nil {
 		d.log.Warn("reading the tree of a build's checkout", "job", b.Job, "number", b.Number, "err", err)
 		return
@@ -83,7 +84,7 @@ func (d *Dispatcher) recordTree(ctx context.Context, b *store.Build, dir string)
 
 func (d *Dispatcher) reuse(ctx context.Context, b *store.Build, e *buildEnv, s *config.Stage) (tree string, reused bool) {
 	r := s.Reuse
-	tree, why := treeOf(ctx, b, e, s)
+	tree, why := treeOf(ctx, d.checkEnv(), b, e, s)
 	switch {
 	case r.Force != "" && b.Params[r.Force] == "true":
 		d.note(b, s.Name, e, fmt.Sprintf("%s: full run forced by %s", s.Name, r.Force))
@@ -115,7 +116,7 @@ func (d *Dispatcher) reuse(ctx context.Context, b *store.Build, e *buildEnv, s *
 	return "", true
 }
 
-func treeOf(ctx context.Context, b *store.Build, e *buildEnv, s *config.Stage) (tree, why string) {
+func treeOf(ctx context.Context, env []string, b *store.Build, e *buildEnv, s *config.Stage) (tree, why string) {
 	dir := e.workspace
 	if s.Reuse.Tree != "" {
 		dir = expandTree(s.Reuse.Tree, slices.Concat(e.env, e.outs.upstream(e.stages, s), stageEnv(s, b.Params)))
@@ -123,11 +124,11 @@ func treeOf(ctx context.Context, b *store.Build, e *buildEnv, s *config.Stage) (
 			dir = filepath.Join(e.workdir, s.Workdir, dir)
 		}
 	}
-	tree, err := gitTree(ctx, dir)
+	tree, err := gitTree(ctx, env, dir)
 	if err != nil {
 		return "", "no git work tree at " + dir
 	}
-	changed, err := gitChanges(ctx, dir, filepath.Join(e.workspace, filepath.Dir(runnerproto.EnvFile(s.Name))))
+	changed, err := gitChanges(ctx, env, dir, filepath.Join(e.workspace, filepath.Dir(runnerproto.EnvFile(s.Name))))
 	switch {
 	case err != nil:
 		return "", fmt.Sprintf("could not tell whether the work tree at %s has changes: %v", dir, err)
@@ -154,24 +155,34 @@ func shortTree(tree string) string {
 	return tree
 }
 
-func gitTree(ctx context.Context, dir string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--verify", "HEAD^{tree}")
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
-	out, err := cmd.Output()
+func (d *Dispatcher) checkEnv() []string {
+	pass := d.opts.PassEnv
+	if pass == nil {
+		pass = DefaultPassEnv
+	}
+	return append(PassEnv(os.Environ(), pass), "GIT_TERMINAL_PROMPT=0")
+}
+
+func checkGit(ctx context.Context, env []string, dir string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, "git", slices.Concat([]string{"-C", dir, "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"}, args)...)
+	cmd.Env = env
+	return cmd
+}
+
+func gitTree(ctx context.Context, env []string, dir string) (string, error) {
+	out, err := checkGit(ctx, env, dir, "rev-parse", "--verify", "HEAD^{tree}").Output()
 	if err != nil {
 		return "", fmt.Errorf("git rev-parse HEAD^{tree} in %s: %w", dir, err)
 	}
 	return strings.TrimSpace(string(out)), nil
 }
 
-func gitChanges(ctx context.Context, dir, skip string) (bool, error) {
-	args := []string{"-C", dir, "status", "--porcelain"}
+func gitChanges(ctx context.Context, env []string, dir, skip string) (bool, error) {
+	args := []string{"status", "--porcelain"}
 	if rel, err := filepath.Rel(dir, skip); err == nil && filepath.IsLocal(rel) {
 		args = append(args, "--", ":(exclude)"+filepath.ToSlash(rel))
 	}
-	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
-	out, err := cmd.Output()
+	out, err := checkGit(ctx, env, dir, args...).Output()
 	if err != nil {
 		return false, fmt.Errorf("git status: %w", err)
 	}

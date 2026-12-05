@@ -124,7 +124,7 @@ func cmpOr(a, b string) string {
 }
 
 func (e *Engine) install(bin []byte, ver string) (string, error) {
-	tmp, err := writeExecutable(state.BinDir(e.o.Data), ".kipp-"+ver+".*", bin)
+	tmp, err := writeExecutable(state.BinDir(e.o.Data), state.PartialPattern(ver), bin)
 	if err == nil {
 		err = probe(tmp, ver)
 	}

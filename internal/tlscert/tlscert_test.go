@@ -70,3 +70,22 @@ func TestAKeptCertificateThatDoesNotParseIsMadeAnew(t *testing.T) {
 	}
 	leaf(t, dir, time.Now(), names)
 }
+
+func TestAKeptKeyOpenToOthersIsClosedToThem(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	if _, err := SelfSigned(dir, []string{"ci.example.com"}, now); err != nil {
+		t.Fatal(err)
+	}
+	key := filepath.Join(dir, KeyFile)
+	if err := os.Chmod(key, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := SelfSigned(dir, []string{"ci.example.com"}, now); err != nil {
+		t.Fatal(err)
+	}
+	st, err := os.Stat(key)
+	if err != nil || st.Mode().Perm() != 0o600 {
+		t.Fatalf("mode = %v, %v", st.Mode().Perm(), err)
+	}
+}

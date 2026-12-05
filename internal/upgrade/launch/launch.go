@@ -137,6 +137,11 @@ func withoutKeys(env []string, keys ...string) []string {
 	})
 }
 
+func outdated(name, version string, keep map[string]bool) bool {
+	v, ok := state.BinaryVersion(name)
+	return ok && !keep[v] && update.Newer(version, v)
+}
+
 func cleanup(log *slog.Logger, data, version string, now time.Time) {
 	entries, err := os.ReadDir(state.BinDir(data))
 	if err != nil {
@@ -150,8 +155,7 @@ func cleanup(log *slog.Logger, data, version string, now time.Time) {
 		keep[p.Version] = true
 	}
 	for _, e := range entries {
-		v, ok := state.BinaryVersion(e.Name())
-		if !ok || keep[v] || !update.Newer(version, v) || !e.Type().IsRegular() {
+		if !e.Type().IsRegular() || !state.Partial(e.Name()) && !outdated(e.Name(), version, keep) {
 			continue
 		}
 		info, err := e.Info()

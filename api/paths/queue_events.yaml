@@ -6,7 +6,8 @@ get:
     A server-sent event stream. An event called `changed`, with no data, is
     sent each time what the caller may see of the queue changes, and the
     client reads the queue again; a comment line `: still here` keeps a quiet
-    stream open. A change the caller may not see is not told.
+    stream open. A change the caller may not see is not told. A HEAD request
+    answers the headers alone and opens no stream.
   x-kipp-package: api
   responses:
     "200":

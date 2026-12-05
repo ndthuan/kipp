@@ -23,8 +23,12 @@ import (
 	"github.com/ndthuan/kipp/internal/store"
 )
 
-// MaxBody is the most any request may send, in bytes; the one body read
-// is a trigger's params.
+// MaxBody is the most any request may send, in bytes. The bodies read
+// under it are a trigger's params, a job file to create or replace, which
+// side of a job conflict to keep, the builds a restart runs again and what
+// an upgrade, a rollback or a dry run is asked; a wait for a build and a
+// log stream read theirs to the end and use none of it. A larger one is
+// 413.
 const MaxBody = 64 << 10
 
 // PrefixV1 is where the API is served.
@@ -485,7 +489,7 @@ func (a *API) build(w http.ResponseWriter, r *http.Request, u *store.User) {
 	wait, err := flagOf(r, "wait")
 	switch {
 	case err != nil:
-	case wait:
+	case wait && r.Method != http.MethodHead:
 		v, err = a.waitBuild(r, u, id)
 	default:
 		v, err = a.svc.Build(r.Context(), u, id)

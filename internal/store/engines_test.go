@@ -180,7 +180,9 @@ func TestARunnerKeepsItsIDAcrossARenameAndItsTokenStillFindsIt(t *testing.T) {
 	if a.ID == 0 {
 		t.Fatal("a runner has no id")
 	}
-	must(t, s.RenameRunner(ctx, "build-1", "mac-1"))
+	renamed := *a
+	renamed.Name = "mac-1"
+	must(t, s.UpdateRunner(ctx, renamed))
 	byToken, err := s.RunnerByTokenHash(ctx, "h1")
 	must(t, err)
 	if byToken.ID != a.ID || byToken.Name != "mac-1" || byToken.Executors != 2 {
@@ -189,10 +191,11 @@ func TestARunnerKeepsItsIDAcrossARenameAndItsTokenStillFindsIt(t *testing.T) {
 	if _, err := s.Runner(ctx, "build-1"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("the old name still finds a runner: %v", err)
 	}
-	if err := s.RenameRunner(ctx, "mac-1", "build-2"); !errors.Is(err, ErrNameTaken) {
+	renamed.Name = "build-2"
+	if err := s.UpdateRunner(ctx, renamed); !errors.Is(err, ErrNameTaken) {
 		t.Fatalf("a rename onto a taken name: %v", err)
 	}
-	if err := s.RenameRunner(ctx, "nobody", "x"); !errors.Is(err, ErrNotFound) {
+	if err := s.UpdateRunner(ctx, Runner{ID: a.ID + 99, Name: "x"}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("a rename of no runner: %v", err)
 	}
 	must(t, s.SetRunnerSeenID(ctx, a.ID, time.Now(), "darwin", "arm64", "v1"))

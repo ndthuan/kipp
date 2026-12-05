@@ -111,6 +111,14 @@ func BinaryVersion(name string) (string, bool) {
 	return v, ok && update.Release(v)
 }
 
+// PartialPattern is the os.CreateTemp pattern of the file a binary of
+// version is written to in <data>/bin/ before it takes its name.
+func PartialPattern(version string) string { return "." + binaryPrefix + version + ".*" }
+
+// Partial reports whether a file of <data>/bin/ is one an install that was
+// cut short left behind.
+func Partial(name string) bool { return strings.HasPrefix(name, "."+binaryPrefix) }
+
 // Pending is an upgrade, or a return to an earlier version, that the next
 // start is to carry out.
 type Pending struct {

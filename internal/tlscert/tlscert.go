@@ -49,6 +49,9 @@ func SelfSigned(dir string, names []string, now time.Time) (tls.Certificate, err
 	if err := root.WriteFile(KeyFile, keyPEM, 0o600); err != nil {
 		return tls.Certificate{}, err
 	}
+	if err := root.Chmod(KeyFile, 0o600); err != nil {
+		return tls.Certificate{}, err
+	}
 	if err := root.WriteFile(CertFile, certPEM, 0o600); err != nil {
 		return tls.Certificate{}, err
 	}
@@ -76,6 +79,9 @@ func kept(root *os.Root, names []string, now time.Time) (tls.Certificate, bool) 
 		if x.VerifyHostname(n) != nil {
 			return tls.Certificate{}, false
 		}
+	}
+	if st, err := root.Stat(KeyFile); err != nil || st.Mode().Perm()&0o077 != 0 && root.Chmod(KeyFile, 0o600) != nil {
+		return tls.Certificate{}, false
 	}
 	return c, true
 }

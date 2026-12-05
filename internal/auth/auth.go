@@ -179,7 +179,7 @@ func (s *Service) rehash(ctx context.Context, u *store.User, pw string) {
 	}
 	hash, err := HashPassword(pw)
 	if err == nil {
-		err = s.st.SetUserHash(ctx, u.ID, hash)
+		err = s.st.SetUserHash(ctx, u.ID, u.Hash, hash)
 	}
 	if err != nil {
 		slog.Warn("auth: a password's hash was not renewed", "user", u.Name, "err", err)

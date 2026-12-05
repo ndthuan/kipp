@@ -56,7 +56,7 @@ func Job(ctx context.Context, st *store.Store, job *config.Job, logsDir string, 
 // many builds it removed. It is "remove now" of a
 // job whose file is gone; the caller checks that it is.
 func Remove(ctx context.Context, st *store.Store, name, logsDir string) (int, error) {
-	if err := singleElement(name); err != nil {
+	if err := SingleElement(name); err != nil {
 		return 0, err
 	}
 	ids, err := st.EndedBuilds(ctx, name)
@@ -78,7 +78,10 @@ func Remove(ctx context.Context, st *store.Store, name, logsDir string) (int, er
 	return n, err
 }
 
-func singleElement(name string) error {
+// SingleElement says why name cannot be a job's folder under the logs and
+// the artifacts: it is not one path element. A removal by name checks it
+// before it reads or removes anything.
+func SingleElement(name string) error {
 	if !fs.ValidPath(name) || name == "." || filepath.Base(name) != name {
 		return fmt.Errorf("retain: job name %q is not a single path element", name)
 	}
@@ -97,7 +100,7 @@ func apply(ctx context.Context, st *store.Store, name string, keep config.Keep, 
 	if err != nil || len(ids) == 0 {
 		return 0, err
 	}
-	if err := singleElement(name); err != nil {
+	if err := SingleElement(name); err != nil {
 		return 0, err
 	}
 	return removeAll(ctx, st, name, logsDir, ids)
@@ -138,6 +141,9 @@ func remove(ctx context.Context, st *store.Store, root *os.Root, arts, name stri
 	}
 	if err != nil {
 		return false, err
+	}
+	if b.KeptAt != nil {
+		return false, nil
 	}
 	if root != nil && b.Number > 0 {
 		if err := root.RemoveAll(filepath.Join(name, strconv.Itoa(b.Number))); err != nil {

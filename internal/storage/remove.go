@@ -18,11 +18,20 @@ var ErrHasFile = errors.New("the job has a job file")
 // ErrNothingLeft is a job with no build left to remove.
 var ErrNothingLeft = errors.New("nothing of the job is left to remove")
 
+// ErrBadName refuses to remove the data of a name that is not one path
+// element: no job is called so, and its folders would be somebody else's.
+var ErrBadName = errors.New("not a job's name")
+
 // RemoveJob is "remove now": it removes the ended builds of a job whose
 // file is gone, with their logs and artifacts, as the retention would
 // config.RemovedKeepDays days after the newest, and is how many it removed.
-// A build kept by hand stays. One row of the audit says who did it.
+// A build kept by hand stays. One row of the audit says who did it. A name
+// that is not one path element is ErrBadName, and nothing is read or
+// written for it.
 func (s *Service) RemoveJob(ctx context.Context, actor, name string) (int, error) {
+	if err := retain.SingleElement(name); err != nil {
+		return 0, fmt.Errorf("%w: %w", ErrBadName, err)
+	}
 	if _, ok := s.snapshot().Jobs[name]; ok {
 		return 0, fmt.Errorf("%w: %s; set its keep instead", ErrHasFile, name)
 	}

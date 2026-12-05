@@ -46,6 +46,11 @@ RestartSec=5
 # is in this unit's cgroup and stops with it: a daemon a job starts that
 # must outlive kipp belongs in a unit of its own.
 TimeoutStopSec=30
+# The stop signal goes to kipp alone, once. After an upgrade kipp runs the
+# new version as a child and passes the signal on to it; were systemd to
+# signal every process of the unit, that child would get it twice, and a
+# second signal kills a kipp that is still shutting down.
+KillMode=mixed
 
 NoNewPrivileges=yes
 PrivateTmp=yes

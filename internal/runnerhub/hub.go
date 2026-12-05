@@ -79,7 +79,11 @@ func (id Identity) who() Who {
 	return Who{Build: id.Build, Name: id.Name}
 }
 
-// Options configure a Hub. Zero values take the defaults noted.
+// Options configure a Hub. Zero values take the defaults noted. Standing
+// is the standing runner whose token has the hash: nil with no error when
+// no runner has that token, which the runner is refused for, and an error
+// when it could not be told, which the runner is answered 503 for and
+// tries again. With none set no runner has any token.
 type Options struct {
 	Version   string
 	Log       *slog.Logger
@@ -100,6 +104,20 @@ type Hub struct {
 	conns   map[Who]*conn
 	stages  map[string]*stage
 	grants  map[string]Identity
+
+	said      map[string]Who
+	saidOrder []string
+}
+
+const doneKept = 1024
+
+func (h *Hub) remember(id string, who Who) {
+	h.said[id] = who
+	h.saidOrder = append(h.saidOrder, id)
+	if len(h.saidOrder) > doneKept {
+		delete(h.said, h.saidOrder[0])
+		h.saidOrder = h.saidOrder[1:]
+	}
 }
 
 type conn struct {
@@ -132,9 +150,9 @@ func New(o Options) *Hub {
 		o.ClaimWait = 60 * time.Second
 	}
 	if o.Standing == nil {
-		o.Standing = func(context.Context, string) (*Identity, error) { return nil, errors.New("no standing runners") }
+		o.Standing = func(context.Context, string) (*Identity, error) { return nil, nil }
 	}
-	return &Hub{o: o, quit: make(chan struct{}), conns: map[Who]*conn{}, stages: map[string]*stage{}, grants: map[string]Identity{}}
+	return &Hub{o: o, quit: make(chan struct{}), conns: map[Who]*conn{}, stages: map[string]*stage{}, grants: map[string]Identity{}, said: map[string]Who{}}
 }
 
 // Run marks offline every runner that stopped calling, and fails what it
@@ -411,19 +429,19 @@ func (c *conn) poke() {
 	c.wake = make(chan struct{})
 }
 
-func (h *Hub) identify(ctx context.Context, token string) (Identity, bool) {
+func (h *Hub) identify(ctx context.Context, token string) (Identity, bool, error) {
 	hash := auth.HashToken(token)
 	h.mu.Lock()
 	id, ok := h.grants[hash]
 	h.mu.Unlock()
 	if ok {
-		return id, true
+		return id, true, nil
 	}
 	got, err := h.o.Standing(ctx, hash)
 	if err != nil || got == nil {
-		return Identity{}, false
+		return Identity{}, false, err
 	}
-	return *got, true
+	return *got, true, nil
 }
 
 type writer struct {

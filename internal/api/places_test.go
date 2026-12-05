@@ -109,23 +109,38 @@ func TestAnEngineOrARunnerIsAddedOrGivenATokenOnlyByAnAdminInSudoMode(t *testing
 	}
 }
 
-func TestAStageTellsWhereItRanAndAWaitingOneWhatItWaitsFor(t *testing.T) {
+func TestOnlyAnAdminIsToldWhereAStageRan(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	b := &store.Build{Job: "smoke", Status: store.Success, Trigger: "api"}
 	must(t, e.st.CreateBuild(ctx, b))
-	must(t, e.st.PutStages(ctx, b.ID, []string{"s"}, nil))
+	must(t, e.st.PutStages(ctx, b.ID, []string{"s", "l"}, nil))
 	must(t, e.st.SetStageRanOn(ctx, b.ID, "s", "mac/1"))
-	var got struct {
-		Stages []struct {
-			RanOn string `json:"ran_on"`
-		} `json:"stages"`
+	must(t, e.st.SetStageRanOn(ctx, b.ID, "l", "local"))
+	ranOn := func(tok, method, path string) string {
+		t.Helper()
+		var got struct {
+			Stages []struct {
+				RanOn *string `json:"ran_on"`
+			} `json:"stages"`
+		}
+		text, _ := e.call(t, 200, tok, method, path, "")
+		must(t, json.Unmarshal([]byte(text), &got))
+		if len(got.Stages) != 2 || got.Stages[0].RanOn == nil || got.Stages[1].RanOn == nil {
+			t.Fatalf("%s %s: %s", method, path, text)
+		}
+		return *got.Stages[0].RanOn + "," + *got.Stages[1].RanOn
 	}
-	text, _ := e.call(t, 200, e.admin, "GET", "/api/v1/builds/"+itoa(b.ID), "")
-	must(t, json.Unmarshal([]byte(text), &got))
-	if len(got.Stages) != 1 || got.Stages[0].RanOn != "mac/1" {
-		t.Fatalf("%s", text)
+	byID, byNumber := "/api/v1/builds/"+itoa(b.ID), "/api/v1/jobs/smoke/builds/"+itoa(int64(b.Number))
+	for _, path := range []string{byID, byID + "?wait=true", byNumber} {
+		eq(t, "admin "+path, ranOn(e.admin, "GET", path), "mac/1,local")
+		eq(t, "viewer "+path, ranOn(e.viewer, "GET", path), ",")
 	}
+	eq(t, "aide keep", ranOn(e.aide, "PUT", byID+"/keep"), ",")
+	eq(t, "admin keep", ranOn(e.admin, "PUT", byID+"/keep"), "mac/1,local")
+	v, err := e.api.svc.Build(ctx, e.user(t, "viewer"), b.ID)
+	must(t, err)
+	eq(t, "the view of whoever is not an admin", v.Stages[0].RanOn+","+v.Stages[1].RanOn, ",")
 }
 
 func TestOnlyAnAdminIsToldWhatAStageWaitsForByName(t *testing.T) {

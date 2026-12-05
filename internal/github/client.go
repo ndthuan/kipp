@@ -183,8 +183,12 @@ const maxDescription = 140
 
 var (
 	statusStates = []string{"error", "failure", "pending", "success"}
-	commitSHA    = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
+	commitID     = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?\z`)
 )
+
+// CommitID reports whether s is a full commit id as GitHub writes one: 40
+// hex digits, or 64 in a SHA-256 repository, in lower case.
+func CommitID(s string) bool { return commitID.MatchString(s) }
 
 // Status is what is said of a commit: a state, the context it is said
 // under, a line of description and, if there is one, the page to read more
@@ -200,7 +204,7 @@ func (c *Client) PostStatus(ctx context.Context, repo, sha string, s Status) err
 	path := "/repos/" + repo + "/statuses/" + sha
 	call := "POST " + path
 	switch {
-	case !commitSHA.MatchString(sha):
+	case !CommitID(sha):
 		return &Error{Call: call, Msg: "not a commit"}
 	case !slices.Contains(statusStates, s.State):
 		return &Error{Call: call, Msg: fmt.Sprintf("state %q is not one of %s", s.State, strings.Join(statusStates, ", "))}

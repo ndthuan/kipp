@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
+	"io"
 	"io/fs"
 	"log/slog"
 	"maps"
@@ -162,7 +163,7 @@ func (s *Site) handler() http.Handler {
 	mux.HandleFunc("GET /favicon.ico", s.icon)
 	mux.HandleFunc("GET /login", s.loginPage)
 	mux.HandleFunc("POST /login", s.login)
-	mux.Handle("/", csrfFromForm(s.api.AuthenticateWith(s.fail, pages)))
+	mux.Handle("/", s.csrfFromForm(s.api.AuthenticateWith(s.fail, pages)))
 	return secure(http.NewCrossOriginProtection().Handler(limitForms(mux)))
 }
 
@@ -208,15 +209,45 @@ func (s *Site) serveAsset(w http.ResponseWriter, r *http.Request, name string) {
 	http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(a.data))
 }
 
-func csrfFromForm(next http.Handler) http.Handler {
+func (s *Site) csrfFromForm(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPost && r.Header.Get(api.CSRFHeader) == "" {
-			if v := r.PostFormValue(config.CSRFField); v != "" {
+		if r.Method == http.MethodPost {
+			if err := parseForm(r); err != nil {
+				s.fail(w, r, err)
+				return
+			}
+			if v := r.PostForm.Get(config.CSRFField); v != "" && r.Header.Get(api.CSRFHeader) == "" {
 				r.Header.Set(api.CSRFHeader, v)
 			}
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+type overflow struct {
+	io.ReadCloser
+	err *http.MaxBytesError
+}
+
+func (o *overflow) Read(p []byte) (int, error) {
+	n, err := o.ReadCloser.Read(p)
+	if tooLarge, ok := errors.AsType[*http.MaxBytesError](err); ok {
+		o.err = tooLarge
+	}
+	return n, err
+}
+
+func parseForm(r *http.Request) error {
+	body := &overflow{ReadCloser: r.Body}
+	r.Body = body
+	_ = r.PostFormValue(config.CSRFField)
+	if body.err != nil {
+		return body.err
+	}
+	if r.PostForm == nil {
+		r.PostForm = url.Values{}
+	}
+	return nil
 }
 
 type pageHandler func(w http.ResponseWriter, r *http.Request, u *store.User)
@@ -369,7 +400,10 @@ func (s *Site) fail(w http.ResponseWriter, r *http.Request, err error) {
 
 func refusal(w http.ResponseWriter, err error) (int, string) {
 	var throttled *auth.ThrottledError
+	var tooLarge *http.MaxBytesError
 	switch {
+	case errors.As(err, &tooLarge):
+		return http.StatusRequestEntityTooLarge, "This form is too large: kipp reads at most " + strconv.FormatInt(tooLarge.Limit>>10, 10) + " KiB of one. Go back and send less."
 	case errors.Is(err, api.ErrCSRF):
 		return http.StatusForbidden, "This form is out of date. Go back, load the page again and send it once more."
 	case errors.Is(err, api.ErrNotFound):

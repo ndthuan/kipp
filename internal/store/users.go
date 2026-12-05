@@ -81,9 +81,12 @@ type Token struct {
 
 // CreateUser inserts a user; a duplicate name is an error.
 func (s *Store) CreateUser(ctx context.Context, name, hash string, admin bool) (*User, error) {
-	res, err := s.db.ExecContext(ctx, `INSERT INTO users (name, hash, admin, created_at) VALUES (?, ?, ?, ?)`, name, hash, admin, ts(time.Now()))
+	res, err := s.db.ExecContext(ctx, `INSERT INTO users (name, hash, admin, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(name) DO NOTHING`, name, hash, admin, ts(time.Now()))
 	if err != nil {
 		return nil, err
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return nil, errors.Join(err, ErrNameTaken)
 	}
 	id, err := res.LastInsertId()
 	if err != nil {
@@ -168,9 +171,10 @@ func (s *Store) ChangePassword(ctx context.Context, id int64, hash, sessID strin
 }
 
 // SetUserHash changes a password's hash and nothing else: the same
-// password hashed again, with today's parameters.
-func (s *Store) SetUserHash(ctx context.Context, id int64, hash string) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE users SET hash = ? WHERE id = ?`, hash, id)
+// password hashed again, with today's parameters. It changes nothing when
+// the hash is no longer old, the password having been set meanwhile.
+func (s *Store) SetUserHash(ctx context.Context, id int64, old, hash string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE users SET hash = ? WHERE id = ? AND hash = ?`, hash, id, old)
 	return err
 }
 

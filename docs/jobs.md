@@ -393,7 +393,7 @@ name is lower-case letters, digits, `.`, `-` and `_`, and may not be
 | `env` | Variables of this stage alone. |
 | `workdir` | A path inside the build's directory, made if it is not there. |
 | `junit` | A glob of JUnit XML files, read once the command exits ([Test results](builds.md#test-results)). |
-| `tests_failed` | `unstable` or `failed`: how a stage ends when its JUnit files hold a failed case. |
+| `tests_failed` | `unstable` or `failed`: how a stage ends when its JUnit files hold a failed case, or cannot be read. |
 | `unstable_exit` | Exit codes that end the stage `unstable` instead of `failed`. |
 | `retries` | How many more times to run a failing command, 0 to 10. |
 | `artifacts` | Files kept with the build ([Artifacts](builds.md#artifacts)). |
@@ -497,9 +497,9 @@ unless one of these says more:
   is no reason to stop.
 - `tests_failed: unstable` or `failed` (needs `junit`) ends a stage that
   would end `success` or `unstable` as it says when its JUnit files hold
-  at least one failed or errored case, wherever the stage ran; the
-  stage's log says so in one line. A stage that failed, was cancelled or
-  timed out is unchanged.
+  at least one failed or errored case, or when one of them cannot be
+  read, wherever the stage ran; the stage's log says so in one line. A
+  stage that failed, was cancelled or timed out is unchanged.
 - A metrics `guard` can end it `failed` or `unstable` ([Guards](metrics.md#guards)).
 - `retries: 2` runs the command again, in the same workspace and
   directory with the same environment, up to that many more times while

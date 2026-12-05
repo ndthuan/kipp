@@ -123,8 +123,9 @@ func (b *buildReply) logs() []string {
 const runUsage = `run <job> [-p KEY=VALUE]... [--param-file KEY=FILE]... [--wait] [--url <url>] [--token <token>]
 
 With --wait it exits 0 if the build succeeds or ends unstable (stderr
-then names the unstable stages) and 1 if it ends any other way, also
-when the rest of its output could not be read. It exits 4 when
+then names the unstable stages) and 1 if it ends any other way. A build
+known to have ended gives its own code even when the rest of its output
+could not be read (stderr then says so). It exits 4 when
 the build was queued and its end could not be learned (the server stopped
 answering, or no longer knows the build): the build may still be running.
 2 is a command line it would not take, 3 a token the server refused.

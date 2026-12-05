@@ -49,6 +49,30 @@ func TestRunningBuildsAreChosenToRunAgainByAnAdminAloneAuditedAndARestartLosesNo
 	eq(t, "rerun", q["rerun"], any(float64(0)))
 }
 
+func TestAListWithABuildThatCannotRunAgainChoosesNoneOfIt(t *testing.T) {
+	e := newEnv(t)
+	slow := e.started(t, "slow")
+	n := int(e.object(t, 200, e.admin, "GET", "/api/v1/builds/"+slow, "")["number"].(float64))
+	ended := &store.Build{Job: "smoke", Status: store.Success, Trigger: "api"}
+	must(t, e.st.CreateBuild(t.Context(), ended))
+	body := fmt.Sprintf(`{"builds":[{"job":"slow","number":%d},{"job":"smoke","number":%d}]}`, n, ended.Number)
+	d, _ := e.asProblem(t, 409, "conflict", e.admin, "POST", "/api/v1/admin/quiet/rerun", body)
+	contains(t, d.Detail, "slow #")
+	e.object(t, 200, e.admin, "POST", "/api/v1/admin/quiet", "")
+	d, _ = e.asProblem(t, 409, "conflict", e.admin, "POST", "/api/v1/admin/quiet/rerun", body)
+	contains(t, d.Detail, fmt.Sprintf("smoke #%d", ended.Number))
+	q := e.object(t, 200, e.admin, "GET", "/api/v1/admin/quiet", "")
+	eq(t, "rerun", q["rerun"], any(float64(0)))
+	for _, a := range e.audit(t) {
+		if a.Action == "quiet.rerun" {
+			t.Fatalf("a refused list left %s %s in the audit", a.Action, a.Target)
+		}
+	}
+	e.asProblem(t, 404, "not_found", e.admin, "POST", "/api/v1/admin/quiet/rerun", fmt.Sprintf(`{"builds":[{"job":"slow","number":%d},{"job":"slow","number":999}]}`, n))
+	q = e.object(t, 200, e.admin, "POST", "/api/v1/admin/quiet/rerun", fmt.Sprintf(`{"builds":[{"job":"slow","number":%d},{"job":"slow","number":%d}]}`, n, n))
+	eq(t, "rerun", q["rerun"], any(float64(1)))
+}
+
 func TestQuietIsIdleWithOnlyQueuedBuildsAndRestartsWithThemQueued(t *testing.T) {
 	var restarts atomic.Int32
 	e := newEnv(t, func(a *API) { a.deps.Restart = func() { restarts.Add(1) } })

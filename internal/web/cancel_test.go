@@ -21,9 +21,9 @@ func TestCancelAsksFirstAndLeadsBackToALocalNext(t *testing.T) {
 	admin := e.login(t, "admin")
 	id := e.build(t, admin, "slow", nil)
 	path := e.at(t, id)
-	eventually(t, "the build runs", func() bool {
+	eventually(t, "a stage of the build runs", func() bool {
 		b, err := e.st.Build(t.Context(), id)
-		return err == nil && b.Status == store.Running
+		return err == nil && b.Status == store.Running && b.StartedAt != nil
 	})
 
 	code, page := get(t, admin, e.srv.URL+path)

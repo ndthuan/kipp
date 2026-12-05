@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/ndthuan/kipp/internal/config"
+	"github.com/ndthuan/kipp/internal/enginepool"
 	"github.com/ndthuan/kipp/internal/secretbox"
 	"github.com/ndthuan/kipp/internal/store"
 )
@@ -61,6 +62,20 @@ func secretAction(args []string, data string, in secretInput, stdin io.Reader, s
 	return nil
 }
 
+func sealingKey(ctx context.Context, st *store.Store, data string) ([]byte, error) {
+	path := filepath.Join(data, keyFile)
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		names, err := st.SecretNames(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if len(names) > 0 {
+			return nil, refused(path + " is missing, and the secrets here were sealed with it: put it back, or remove them (kipp secret unset, after kipp engine rm of an engine that reads one) to start with a new key")
+		}
+	}
+	return secretbox.LoadOrCreateKey(path)
+}
+
 func secretSet(ctx context.Context, st *store.Store, data, name string, in secretInput, stdin io.Reader, stdout io.Writer) error {
 	if err := config.CheckSecretName(name); err != nil {
 		return refused(err.Error())
@@ -74,7 +89,14 @@ func secretSet(ctx context.Context, st *store.Store, data, name string, in secre
 			return refused(err.Error())
 		}
 	}
-	key, err := secretbox.LoadOrCreateKey(filepath.Join(data, keyFile))
+	holds, err := enginepool.Holds(ctx, st, name)
+	if err != nil {
+		return err
+	}
+	if err := enginepool.CheckHeld(holds, name, kind, plain); err != nil {
+		return refused(err.Error())
+	}
+	key, err := sealingKey(ctx, st, data)
 	if err != nil {
 		return err
 	}
@@ -167,6 +189,13 @@ func secretUnset(ctx context.Context, st *store.Store, name string) error {
 		return fmt.Errorf("no secret called %s", name)
 	} else if err != nil {
 		return err
+	}
+	holds, err := enginepool.Holds(ctx, st, name)
+	if err != nil {
+		return err
+	}
+	if err := enginepool.CheckFree(holds, name); err != nil {
+		return refused(err.Error())
 	}
 	if err := st.DeleteSecret(ctx, name); err != nil {
 		return err

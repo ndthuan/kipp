@@ -224,7 +224,8 @@ type JobView struct {
 // BuildView is one build's page. Needs is what each of the build's stages
 // waited for when it ran; for a build that has recorded no stage yet, it is
 // what the job plans today. Complete says the build has ended and nothing
-// more will be written for it: no stage, test, or line of a log.
+// more will be written for it: no stage, test, or line of a log. A stage's
+// RanOn is blank in the view of whoever is not an admin.
 type BuildView struct {
 	Build     *store.Build
 	Stages    []*store.Stage
@@ -522,7 +523,9 @@ func (s *Service) waits(ctx context.Context, u *store.User, v *BuildView) error 
 	return nil
 }
 
-// Build is one build with its stages and the needs between them.
+// Build is one build with its stages and the needs between them. Where a
+// stage ran names a runner or an engine, so it is blank for whoever is not
+// an admin, as the queue's is.
 func (s *Service) Build(ctx context.Context, u *store.User, id int64) (*BuildView, error) {
 	b, err := s.build(ctx, u, id, "view")
 	if err != nil {
@@ -536,6 +539,9 @@ func (s *Service) Build(ctx context.Context, u *store.User, id int64) (*BuildVie
 	needs := make(map[string][]string, len(stages))
 	for _, st := range stages {
 		needs[st.Name] = st.Needs
+		if !u.Admin {
+			st.RanOn = ""
+		}
 	}
 	v := &BuildView{Build: b, Stages: stages, Needs: needs, Complete: complete, Removed: true}
 	if !b.Status.Terminal() {

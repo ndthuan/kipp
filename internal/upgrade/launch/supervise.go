@@ -35,7 +35,9 @@ const (
 	// written a pending record, so that the launcher handles it.
 	ExitRestart = 75
 
-	defaultListen = "127.0.0.1:8085"
+	// DefaultListen is where a server listens when no --listen says
+	// otherwise, and so where the launcher asks after its health.
+	DefaultListen = "127.0.0.1:8085"
 	logTailBytes  = 4096
 )
 
@@ -248,9 +250,11 @@ func forward(sigs <-chan os.Signal, c *child) {
 	for {
 		select {
 		case s := <-sigs:
-			c.mu.Lock()
-			c.stopping = true
-			c.mu.Unlock()
+			if s != syscall.SIGHUP {
+				c.mu.Lock()
+				c.stopping = true
+				c.mu.Unlock()
+			}
 			_ = c.cmd.Process.Signal(s)
 		case <-c.done:
 			return
@@ -465,7 +469,7 @@ func (l *launcher) execve(path, name string, env []string) {
 }
 
 func healthAddr(args []string) (string, bool) {
-	listen := defaultListen
+	listen := DefaultListen
 	for i, arg := range args {
 		if arg == "--" {
 			break

@@ -8,7 +8,8 @@ get:
     `event: end`. With `timestamps=true` an `event: time` with the time the
     line began, RFC 3339 in UTC, comes before each line. A comment line
     (`: keep-alive`) is sent when nothing else has been for a while. A
-    `Last-Event-ID` header, or `offset`, resumes a stream.
+    `Last-Event-ID` header, or `offset`, resumes a stream. A HEAD request
+    answers the headers alone and opens no stream.
   x-kipp-package: api
   parameters:
     - $ref: ../parameters/BuildId.yaml

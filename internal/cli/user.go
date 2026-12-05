@@ -90,6 +90,9 @@ func (c *userCmd) add(ctx context.Context, st *store.Store, name string) error {
 		_, err := st.CreateUser(ctx, name, hash, c.admin)
 		return err
 	})
+	if errors.Is(err, store.ErrNameTaken) {
+		return fmt.Errorf("user %q already exists", name)
+	}
 	if err != nil {
 		return err
 	}

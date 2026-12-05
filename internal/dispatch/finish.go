@@ -99,21 +99,23 @@ func (d *Dispatcher) testsFailed(b *store.Build, e *buildEnv, s *config.Stage, s
 	if !ok {
 		return status
 	}
-	cases, _ := junit.ParseGlob(dir, s.Junit)
+	cases, errs := junit.ParseGlob(dir, s.Junit)
 	failed := 0
 	for _, c := range cases {
 		if c.Status == "failed" {
 			failed++
 		}
 	}
-	if failed == 0 {
+	switch {
+	case failed == 1:
+		d.note(b, s.Name, e, fmt.Sprintf("kipp: 1 failed test case, the stage ends %s (tests_failed)", s.TestsFailed))
+	case failed > 1:
+		d.note(b, s.Name, e, fmt.Sprintf("kipp: %d failed test cases, the stage ends %s (tests_failed)", failed, s.TestsFailed))
+	case len(errs) > 0:
+		d.note(b, s.Name, e, fmt.Sprintf("kipp: a junit report could not be read, the stage ends %s (tests_failed): %v", s.TestsFailed, errors.Join(errs...)))
+	default:
 		return status
 	}
-	noun := "cases"
-	if failed == 1 {
-		noun = "case"
-	}
-	d.note(b, s.Name, e, fmt.Sprintf("kipp: %d failed test %s, the stage ends %s (tests_failed)", failed, noun, s.TestsFailed))
 	if s.TestsFailed == "failed" {
 		return store.StageFailed
 	}

@@ -60,7 +60,9 @@ func Parse(r io.Reader) ([]Case, error) {
 	if len(data) > maxReportBytes {
 		return nil, fmt.Errorf("report larger than %d bytes", maxReportBytes)
 	}
-	top, err := topSuites(xml.NewDecoder(bytes.NewReader(data)))
+	dec := xml.NewDecoder(bytes.NewReader(data))
+	dec.CharsetReader = oneByte
+	top, err := topSuites(dec)
 	if err != nil {
 		return nil, err
 	}
@@ -69,6 +71,55 @@ func Parse(r io.Reader) ([]Case, error) {
 		out = appendSuite(out, s)
 	}
 	return out, nil
+}
+
+var windows1252 = [32]rune{
+	0x20ac, 0x81, 0x201a, 0x0192, 0x201e, 0x2026, 0x2020, 0x2021, 0x02c6, 0x2030, 0x0160, 0x2039, 0x0152, 0x8d, 0x017d, 0x8f,
+	0x90, 0x2018, 0x2019, 0x201c, 0x201d, 0x2022, 0x2013, 0x2014, 0x02dc, 0x2122, 0x0161, 0x203a, 0x0153, 0x9d, 0x017e, 0x0178,
+}
+
+func oneByte(label string, in io.Reader) (io.Reader, error) {
+	switch strings.ToLower(strings.TrimSpace(label)) {
+	case "iso-8859-1", "iso8859-1", "iso_8859-1", "latin1", "latin-1", "l1":
+		return &decoded{in: in, of: func(b byte) rune { return rune(b) }}, nil
+	case "us-ascii", "ascii":
+		return &decoded{in: in, of: func(b byte) rune {
+			if b >= utf8.RuneSelf {
+				return utf8.RuneError
+			}
+			return rune(b)
+		}}, nil
+	case "windows-1252", "cp1252":
+		return &decoded{in: in, of: func(b byte) rune {
+			if b >= 0x80 && b < 0xa0 {
+				return windows1252[b-0x80]
+			}
+			return rune(b)
+		}}, nil
+	}
+	return nil, fmt.Errorf("encoding %q: kipp reads UTF-8, ISO-8859-1, US-ASCII and windows-1252", label)
+}
+
+type decoded struct {
+	in   io.Reader
+	of   func(byte) rune
+	left []byte
+}
+
+func (d *decoded) Read(p []byte) (int, error) {
+	if len(d.left) == 0 {
+		raw := make([]byte, max(len(p)/utf8.UTFMax, 1))
+		n, err := d.in.Read(raw)
+		for _, b := range raw[:n] {
+			d.left = utf8.AppendRune(d.left, d.of(b))
+		}
+		if n == 0 {
+			return 0, err
+		}
+	}
+	n := copy(p, d.left)
+	d.left = d.left[n:]
+	return n, nil
 }
 
 func topSuites(dec *xml.Decoder) ([]suite, error) {

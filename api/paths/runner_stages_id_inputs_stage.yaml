@@ -19,6 +19,8 @@ get:
             format: binary
     "401":
       $ref: ../responses/RunnerRefusal.yaml
+    "503":
+      $ref: ../responses/RunnerRefusal.yaml
     "404":
       $ref: ../responses/RunnerRefusal.yaml
     "410":

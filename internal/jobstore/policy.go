@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/ndthuan/kipp/internal/config"
@@ -75,6 +76,8 @@ func (p *Policy) Run(ctx context.Context, files config.Files, c PolicyChange) er
 	cmd := exec.CommandContext(ctx, p.Path, dir)
 	cmd.Env = append(append([]string{}, p.Env...), "KIPP_POLICY_JOB="+c.Job, "KIPP_POLICY_CHANGE="+c.Kind, "KIPP_POLICY_AUTHOR="+c.Author)
 	cmd.Stdout, cmd.Stderr, cmd.WaitDelay = out, out, time.Second
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	err = cmd.Run()
 	if err == nil {
 		return nil

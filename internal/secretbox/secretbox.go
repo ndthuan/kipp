@@ -29,12 +29,25 @@ func LoadOrCreateKey(path string) ([]byte, error) {
 		return nil, err
 	}
 	defer func() { _ = root.Close() }()
-	f, err := root.OpenFile(filepath.Base(path), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	tmp := "." + filepath.Base(path) + "." + rand.Text()
+	defer func() { _ = root.Remove(tmp) }()
+	if err := writeKey(root, tmp, key); err != nil {
+		return nil, err
+	}
+	err = root.Link(tmp, filepath.Base(path))
 	if errors.Is(err, fs.ErrExist) {
 		return readKey(root, path)
 	}
 	if err != nil {
 		return nil, err
+	}
+	return key, nil
+}
+
+func writeKey(root *os.Root, name string, key []byte) error {
+	f, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
 	}
 	_, werr := f.Write(key)
 	if werr == nil {
@@ -43,10 +56,7 @@ func LoadOrCreateKey(path string) ([]byte, error) {
 	if cerr := f.Close(); werr == nil {
 		werr = cerr
 	}
-	if werr != nil {
-		return nil, werr
-	}
-	return key, nil
+	return werr
 }
 
 func readKey(root *os.Root, path string) ([]byte, error) {

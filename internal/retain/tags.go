@@ -11,7 +11,7 @@ import (
 )
 
 func applyTags(ctx context.Context, st *store.Store, name string, k *config.TagKeep, logsDir string, now time.Time) (int, error) {
-	if err := singleElement(name); err != nil {
+	if err := SingleElement(name); err != nil {
 		return 0, err
 	}
 	if _, err := st.UnkeepBuildsBy(ctx, name, store.KeptByKipp); err != nil {

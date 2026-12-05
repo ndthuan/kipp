@@ -20,6 +20,8 @@ post:
       description: The output ended and was kept.
     "401":
       $ref: ../responses/RunnerRefusal.yaml
+    "503":
+      $ref: ../responses/RunnerRefusal.yaml
     "409":
       $ref: ../responses/RunnerRefusal.yaml
     "410":

@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/ndthuan/kipp/internal/config"
+	"github.com/ndthuan/kipp/internal/store"
 )
 
 const (
@@ -60,8 +61,12 @@ func ValidUserName(name string) bool {
 }
 
 // CheckUserName says why a new user may not be called name, or nil, in the
-// words the CLI and the pages both answer with.
+// words the CLI and the pages both answer with. The name kipp keeps its own
+// builds under is no user's.
 func CheckUserName(name string) error {
+	if name == store.KeptByKipp {
+		return fmt.Errorf("%q is kipp's own name, and no user's", name)
+	}
 	if !ValidUserName(name) {
 		return fmt.Errorf("%q is not a name a user can have: 1 to 64 lower-case letters, digits, dot, dash and underscore, starting with a letter or digit", name)
 	}

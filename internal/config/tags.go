@@ -69,8 +69,13 @@ func (f *TagFilter) UnmarshalYAML(n *yaml.Node) error {
 
 func (f *TagFilter) fromMapping(n *yaml.Node) error {
 	var out TagFilter
+	seen := map[string]bool{}
 	for i := 0; i+1 < len(n.Content); i += 2 {
 		key, value := n.Content[i], n.Content[i+1]
+		if seen[key.Value] {
+			return fmt.Errorf("line %d: tags has %s twice", key.Line, key.Value)
+		}
+		seen[key.Value] = true
 		var err error
 		switch key.Value {
 		case "include":
@@ -100,8 +105,13 @@ func tagKeep(n *yaml.Node) (*TagKeep, error) {
 		return nil, fmt.Errorf("line %d: tags.keep is %s", n.Line, tagKeepShape)
 	}
 	k := &TagKeep{Builds: -1}
+	seen := map[string]bool{}
 	for i := 0; i+1 < len(n.Content); i += 2 {
 		key, value := n.Content[i], n.Content[i+1]
+		if seen[key.Value] {
+			return nil, fmt.Errorf("line %d: tags.keep has %s twice", key.Line, key.Value)
+		}
+		seen[key.Value] = true
 		if value.Kind != yaml.ScalarNode || value.ShortTag() != "!!int" {
 			return nil, fmt.Errorf("line %d: tags.keep.%s is a whole number", value.Line, key.Value)
 		}

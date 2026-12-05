@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 )
@@ -23,6 +24,14 @@ type Snapshot struct {
 // Errors is every problem Load found, one per file.
 type Errors struct {
 	Items []error
+}
+
+func misnamed(name string) (stem string, ok bool) {
+	ext := filepath.Ext(name)
+	if lower := strings.ToLower(ext); ext == ".yml" || lower != ".yml" && lower != ".yaml" {
+		return "", false
+	}
+	return strings.TrimSuffix(name, ext), true
 }
 
 func (e *Errors) Error() string {
@@ -70,7 +79,7 @@ func ReadDir(dir string) (Files, error) {
 	files := Files{}
 	var errs Errors
 	for _, e := range entries {
-		if stem, ok := strings.CutSuffix(e.Name(), ".yaml"); ok && !e.IsDir() {
+		if stem, ok := misnamed(e.Name()); ok && !e.IsDir() {
 			errs.Items = append(errs.Items, fmt.Errorf("%s: a job file ends in .yml; rename it to %s.yml", e.Name(), stem))
 		}
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".yml") {
@@ -111,6 +120,7 @@ func check(files Files, prior *Errors) (*Snapshot, error) {
 	errs.Items = append(errs.Items, checkVars(snap)...)
 	errs.Items = append(errs.Items, checkAfter(snap)...)
 	errs.Items = append(errs.Items, checkChildNames(snap)...)
+	errs.Items = append(errs.Items, checkWebhookSecrets(snap)...)
 	errs.Items = append(errs.Items, checkApps(snap)...)
 	errs.Items = append(errs.Items, checkPermissionNames(snap)...)
 	if len(errs.Items) == 0 {

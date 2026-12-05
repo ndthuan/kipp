@@ -17,5 +17,7 @@ get:
             $ref: ../schemas/Control.yaml
     "401":
       $ref: ../responses/RunnerRefusal.yaml
+    "503":
+      $ref: ../responses/RunnerRefusal.yaml
     "410":
       $ref: ../responses/RunnerRefusal.yaml

@@ -181,6 +181,9 @@ func (o *Owner) check(f *ownerFile) error {
 		if err != nil {
 			return err
 		}
+		if _, twice := o.Repos[strings.ToLower(name)]; twice {
+			return fmt.Errorf("owner.repos has %s twice: a repo's name is the same in any case", strings.ToLower(name))
+		}
 		o.Repos[strings.ToLower(name)] = RepoSettings{Locks: r.Locks, StageLocks: r.StageLocks, Secrets: r.Secrets, Env: r.Env, Metrics: r.Metrics, Fingerprint: fp}
 	}
 	return nil

@@ -83,6 +83,10 @@ type engine struct {
 	making     map[key]chan struct{}
 	ordinals   map[int64]int
 	probing    bool
+	again      bool
+	gone       bool
+	sweep      bool
+	ending     int
 }
 
 type key struct {
@@ -129,8 +133,10 @@ func cmpOr(a, b string) string {
 }
 
 // SetEngines is the engines as the server's records now say. One removed
-// keeps the containers it runs until their builds end, and takes no new
-// one; a changed URL or key is dialled afresh.
+// or disabled takes no new container and keeps those it runs until their
+// builds end: it is still probed, ended and swept of what no build runs,
+// then its client is closed, and one removed is forgotten. A changed URL
+// or key is dialled afresh.
 func (p *Pool) SetEngines(es []*store.Engine) {
 	p.mu.Lock()
 	byName := map[string]*store.Engine{}
@@ -138,24 +144,54 @@ func (p *Pool) SetEngines(es []*store.Engine) {
 		byName[e.Name] = e
 	}
 	for name, en := range p.engines {
-		ne := byName[name]
-		if ne == nil {
-			en.e = &store.Engine{Name: name, Kind: en.e.Kind, URL: en.e.URL, Labels: en.e.Labels}
-			continue
-		}
-		if ne.URL != en.e.URL || ne.SSHKey != en.e.SSHKey || ne.TLSCA != en.e.TLSCA || ne.TLSCert != en.e.TLSCert || ne.TLSKey != en.e.TLSKey {
-			en.closeClient()
-			en.probed = false
-		}
-		en.e = ne
+		en.set(byName[name])
 	}
 	for name, e := range byName {
 		if p.engines[name] == nil {
-			p.engines[name] = &engine{e: e, containers: map[key]*container{}, making: map[key]chan struct{}{}, ordinals: map[int64]int{}}
+			p.engines[name] = &engine{e: e, sweep: !e.Enabled, containers: map[key]*container{}, making: map[key]chan struct{}{}, ordinals: map[int64]int{}}
 		}
 	}
 	p.mu.Unlock()
 	p.Wake()
+}
+
+func (en *engine) set(ne *store.Engine) {
+	if ne == nil {
+		if !en.gone {
+			last := *en.e
+			last.Enabled = false
+			en.e, en.gone, en.sweep = &last, true, true
+		}
+		return
+	}
+	if ne.URL != en.e.URL || ne.SSHKey != en.e.SSHKey || ne.TLSCA != en.e.TLSCA || ne.TLSCert != en.e.TLSCert || ne.TLSKey != en.e.TLSKey {
+		en.closeClient()
+		en.probed = false
+	}
+	en.sweep = !ne.Enabled && (en.sweep || en.e.Enabled)
+	en.e, en.gone = ne, false
+}
+
+func (p *Pool) retire(en *engine) {
+	if en.e.Enabled || en.running() > 0 || en.ending > 0 {
+		return
+	}
+	en.sweep = false
+	en.closeClient()
+	if en.gone && p.engines[en.e.Name] == en {
+		delete(p.engines, en.e.Name)
+	}
+}
+
+func (p *Pool) ended(en *engine) {
+	p.mu.Lock()
+	en.ending--
+	idle := !en.e.Enabled
+	en.sweep = en.sweep || idle
+	p.mu.Unlock()
+	if idle {
+		p.Wake()
+	}
 }
 
 // Wake asks for a probe of every engine now.
@@ -175,7 +211,9 @@ func (en *engine) closeClient() {
 
 func (en *engine) running() int { return len(en.containers) + en.starting }
 
-// Candidates implements dispatch.EngineSource.
+// Candidates is every enabled engine as a place for a stage of build that
+// asks for image: its room, and whether the build's container of that
+// image is there already.
 func (p *Pool) Candidates(build int64, image string) []placement.Candidate {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -208,8 +246,10 @@ func (en *engine) why() string {
 	return fmt.Sprintf("unreachable since %s: %s", en.since.Format("15:04"), en.lastErr)
 }
 
-// Acquire implements dispatch.EngineSource. A stage that asks while the
-// container of its build and image is being made waits for that one.
+// Acquire is the name of the runner in the container of b and image on
+// the engine, which it starts first if none is there. A stage that asks
+// while the container of its build and image is being made waits for that
+// one.
 func (p *Pool) Acquire(ctx context.Context, b *store.Build, engineName, image string, out io.Writer) (string, error) {
 	for {
 		sl, err := p.reserve(b.ID, engineName, image)
@@ -292,11 +332,13 @@ func (p *Pool) dropDead(en *engine, k key) {
 		return
 	}
 	delete(en.containers, k)
+	en.ending++
 	p.o.Log.Warn("a container's runner is gone; the build's next stage gets another", "engine", en.e.Name, "runner", c.name)
 	go p.discard(en, c)
 }
 
 func (p *Pool) discard(en *engine, c *container) {
+	defer p.ended(en)
 	p.o.Hub.Revoke(c.who(), runnerhub.ErrOffline)
 	client, err := p.client(context.Background(), en)
 	if err != nil {
@@ -406,8 +448,7 @@ func (p *Pool) client(ctx context.Context, en *engine) (*docker.Client, error) {
 	return c, nil
 }
 
-// EndBuild implements dispatch.EngineSource: the build's containers are
-// killed and removed.
+// EndBuild kills and removes the build's containers.
 func (p *Pool) EndBuild(ctx context.Context, build int64) {
 	p.mu.Lock()
 	type gone struct {
@@ -420,27 +461,35 @@ func (p *Pool) EndBuild(ctx context.Context, build int64) {
 			if k.build == build {
 				ending = append(ending, gone{en, c})
 				delete(en.containers, k)
+				en.ending++
 			}
 		}
 		delete(en.ordinals, build)
 	}
 	p.mu.Unlock()
 	for _, g := range ending {
-		client, err := p.client(ctx, g.en)
-		if err != nil {
-			p.o.Log.Warn("a container of an ended build is left until its engine answers", "engine", g.en.e.Name, "container", g.c.id, "err", err)
-			continue
-		}
-		p.remove(g.en, client, g.c)
+		p.end(ctx, g.en, g.c)
 	}
 }
 
-func (p *Pool) remove(en *engine, client *docker.Client, c *container) {
+func (p *Pool) end(ctx context.Context, en *engine, c *container) {
+	defer p.ended(en)
+	client, err := p.client(ctx, en)
+	if err != nil {
+		p.o.Log.Warn("a container of an ended build is left until its engine answers", "engine", en.e.Name, "container", c.id, "err", err)
+		return
+	}
+	p.remove(en, client, c)
+}
+
+func (p *Pool) remove(en *engine, client *docker.Client, c *container) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	if err := errors.Join(client.Kill(ctx, c.id), client.Remove(ctx, c.id)); err != nil {
+	err := errors.Join(client.Kill(ctx, c.id), client.Remove(ctx, c.id))
+	if err != nil {
 		p.o.Log.Warn("removing a container", "engine", en.e.Name, "container", c.id, "err", err)
 	}
+	return err == nil
 }
 
 // EngineStatus is what may be shown of an engine.
@@ -491,7 +540,8 @@ func Redact(raw string) string {
 }
 
 // Check refuses an engine kipp could not dial or choose by: a name that
-// is not one, no label, a cap below one, a URL docker.CheckURL refuses.
+// is not one, no label, a cap below one, a URL docker.CheckURL refuses, an
+// ssh key or a TLS file its URL's scheme never reads.
 func Check(e *store.Engine) error {
 	switch {
 	case !config.ValidName(e.Name):
@@ -508,6 +558,26 @@ func Check(e *store.Engine) error {
 			return fmt.Errorf("engine %s: label %q: lower-case letters, digits, dot, dash and underscore, starting with a letter or digit", e.Name, l)
 		}
 	}
-	_, err := docker.CheckURL(e.URL, docker.Options{TLSCA: e.TLSCA, TLSCert: e.TLSCert, TLSKey: e.TLSKey})
-	return err
+	u, err := docker.CheckURL(e.URL, docker.Options{TLSCA: e.TLSCA, TLSCert: e.TLSCert, TLSKey: e.TLSKey})
+	if err != nil {
+		return err
+	}
+	return checkUnread(e, u.Scheme)
+}
+
+func checkUnread(e *store.Engine, scheme string) error {
+	article := "a"
+	if scheme == "ssh" {
+		article = "an"
+	}
+	for _, m := range materials(e) {
+		reads := "tcp"
+		if m.m == docker.SSHKey {
+			reads = "ssh"
+		}
+		if m.value != "" && scheme != reads {
+			return fmt.Errorf("engine %s: %s: %s %s:// engine reads none; leave it empty", e.Name, m.m, article, scheme)
+		}
+	}
+	return nil
 }

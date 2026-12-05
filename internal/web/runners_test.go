@@ -146,6 +146,19 @@ func TestTheBuildPageSaysWhereEachStageRan(t *testing.T) {
 	contains(t, page, "<th>On</th>", "<code>mac/1</code>", `<span class="sub">the server</span>`)
 }
 
+func TestTheBuildPageHasNoColumnOfPlacesForOneWhoIsNotAnAdmin(t *testing.T) {
+	e := site(t)
+	ctx := context.Background()
+	b := &store.Build{Job: "smoke", Status: store.Success, Trigger: "api"}
+	must(t, e.st.CreateBuild(ctx, b))
+	must(t, e.st.PutStages(ctx, b.ID, []string{"a", "b"}, nil))
+	must(t, e.st.SetStageRanOn(ctx, b.ID, "a", "mac/1"))
+	code, page := get(t, e.login(t, "alice"), e.srv.URL+"/jobs/smoke/"+strconv.Itoa(b.Number))
+	eq(t, "the build page", code, http.StatusOK)
+	contains(t, page, "<th>Took</th>")
+	lacks(t, page, "<th>On</th>", "mac/1", `data-label="On"`)
+}
+
 func TestTheQueueSaysWhatAStageWaitsForToBePlaced(t *testing.T) {
 	e := site(t)
 	rec := httptest.NewRecorder()

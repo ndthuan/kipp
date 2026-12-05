@@ -7,7 +7,8 @@ delete:
     request of a multibranch job that is gone, with their logs and
     artifacts, as the retention would 90 days after the newest. A build
     kept by hand stays. 409 for a job that has a job file, 404 when nothing
-    of it is left. One row of the audit.
+    of it is left, 400 for a name that is not one path element. One row of
+    the audit for a removal, none for a refusal.
   x-kipp-package: api
   parameters:
     - $ref: ../parameters/JobName.yaml
@@ -22,6 +23,8 @@ delete:
         application/json:
           schema:
             $ref: ../schemas/StorageJobRemoved.yaml
+    "400":
+      $ref: ../responses/BadRequest.yaml
     "401":
       $ref: ../responses/Unauthorized.yaml
     "403":

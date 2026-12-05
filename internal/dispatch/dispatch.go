@@ -19,6 +19,7 @@ import (
 	"github.com/ndthuan/kipp/internal/auth"
 	"github.com/ndthuan/kipp/internal/cachesrv"
 	"github.com/ndthuan/kipp/internal/config"
+	"github.com/ndthuan/kipp/internal/enginepool"
 	"github.com/ndthuan/kipp/internal/runner"
 	"github.com/ndthuan/kipp/internal/runnerhub"
 	"github.com/ndthuan/kipp/internal/store"
@@ -56,7 +57,7 @@ type Options struct {
 	RunsNoStages  bool
 	DefaultRunsOn []string
 	Hub           *runnerhub.Hub
-	Engines       EngineSource
+	Engines       *enginepool.Pool
 	RunnerEnv     []string
 	Shell         string
 	BaseURL       string

@@ -165,3 +165,30 @@ func TestSkippedWithOnlyABody(t *testing.T) {
 		t.Fatal(err, cases)
 	}
 }
+
+func TestAReportInAOneByteEncodingIsRead(t *testing.T) {
+	cases := map[string]struct{ encoding, name, want string }{
+		"latin 1":            {"ISO-8859-1", "caf\xe9", "café"},
+		"latin 1 by alias":   {"latin1", "na\xefve", "naïve"},
+		"ascii":              {"US-ASCII", "plain", "plain"},
+		"ascii with no such": {"us-ascii", "caf\xe9", "caf�"},
+		"windows 1252":       {"windows-1252", "\x80 5 \x93ok\x94 \xe9", "€ 5 “ok” é"},
+		"utf-8 as before":    {"UTF-8", "café", "café"},
+	}
+	for what, c := range cases {
+		t.Run(what, func(t *testing.T) {
+			doc := `<?xml version="1.0" encoding="` + c.encoding + `"?><testsuite name="g"><testcase name="` + c.name + `"/></testsuite>`
+			got, err := Parse(strings.NewReader(doc))
+			if err != nil || len(got) != 1 || got[0].Name != c.want {
+				t.Fatalf("%+v %v, want one case called %q", got, err, c.want)
+			}
+		})
+	}
+}
+
+func TestAReportInAnEncodingKippDoesNotReadIsAnError(t *testing.T) {
+	_, err := Parse(strings.NewReader(`<?xml version="1.0" encoding="Shift_JIS"?><testsuite name="g"/>`))
+	if err == nil || !strings.Contains(err.Error(), "Shift_JIS") {
+		t.Fatalf("%v, want an error naming the encoding", err)
+	}
+}
