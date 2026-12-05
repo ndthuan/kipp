@@ -34,7 +34,8 @@ email.
 - One change per pull request, with a test that failed before it.
 - Coverage does not fall: CI fails a pull request whose total coverage is
   more than 0.1 points below `main`'s, and lists what moved per package.
-- `make quality` green on your machine. CI runs its Go part on Linux and
+- CI is the check: the pull request merges only when it is green, and there
+  is no required local pre-push run. CI runs its Go part on Linux and
   macOS and the page scripts' tests once on Linux, at the same time, and
   smoke-runs the archives and the container image built from it.
 - A change to a public surface (HTTP, the command line, the job file, the
