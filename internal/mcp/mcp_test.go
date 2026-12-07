@@ -755,8 +755,12 @@ func TestA401PointsToTheResourceMetadataOnlyWhenOAuthIsOn(t *testing.T) {
 		if res.StatusCode != http.StatusUnauthorized || res.Header.Get("WWW-Authenticate") != want {
 			t.Errorf("with %q: %d, %q", metadata, res.StatusCode, res.Header.Get("WWW-Authenticate"))
 		}
+		wantBad := strings.Replace(want, "Bearer", `Bearer error="invalid_token",`, 1)
+		if metadata == "" {
+			wantBad = `Bearer error="invalid_token"`
+		}
 		res = e.rawCall(t, "Bearer kipp_garbage", "")
-		if res.StatusCode != http.StatusUnauthorized || res.Header.Get("WWW-Authenticate") != want {
+		if res.StatusCode != http.StatusUnauthorized || res.Header.Get("WWW-Authenticate") != wantBad {
 			t.Errorf("a bad token with %q: %d, %q", metadata, res.StatusCode, res.Header.Get("WWW-Authenticate"))
 		}
 	}
