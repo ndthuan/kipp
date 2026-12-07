@@ -1,0 +1,177 @@
+{{define "scripts"}}{{if eq .Data.Mode "form"}}<script src="{{static "jobform.js"}}" defer></script>{{end}}{{end}}
+{{define "content"}}
+{{with .Data}}
+{{$form := eq .Mode "form"}}{{$here := "/admin/jobs/new"}}{{with .Job}}{{$here = printf "/jobs/%s/edit" .}}{{end}}{{if .Job}}<div class="head">
+<h1 class="crumbs"><a class="link-plain" href="/jobs/{{.Job}}">{{.Job}}</a><span aria-hidden="true">/</span><span>Edit</span></h1>
+</div>
+{{template "jobtabs" .Tabs}}
+{{else}}<h1>New job</h1>
+<p class="lead">{{if $form}}Fill in the job, starting from a small template; YAML holds every other field.{{else}}Write the job file. The job takes its name from <code>name:</code>.{{end}}</p>
+{{end}}<nav class="seg editor-mode" aria-label="How to edit the job" title="Switching loads the job again: what you changed and did not save stays behind"><a href="{{$here}}?mode=form"{{if $form}} aria-current="page"{{end}}>Form</a><a href="{{$here}}?mode=yaml"{{if not $form}} aria-current="page"{{end}}>YAML</a></nav>
+{{with .Notice}}<p class="notice" role="status">{{.}}</p>
+{{end}}{{if .Stale}}<p class="notice notice-warn" role="alert">The job changed since you opened it, and nothing was saved. {{if $form}}Your form is kept below; compare the job as it is now with what your form makes of it, then save again to apply it to the newer job.{{else}}Your text is kept below; compare it with the job as it is now, then save again to replace it.{{end}}</p>
+{{template "sides" .Sides}}
+{{end}}{{with .Errors}}<div class="notice notice-error" role="alert">
+<p>The job was refused, and nothing changed:</p>
+<ul class="errors">{{range .}}<li>{{if and .Line (not $form)}}<strong>Line {{.Line}}:</strong> {{end}}{{.Text}}</li>
+{{end}}</ul>
+</div>
+{{end}}{{if $form}}{{if .FormOff}}<p class="notice notice-warn" role="status">This job file cannot be changed through the form: use <a class="link" href="{{$here}}?mode=yaml">YAML</a>.</p>
+{{end}}<form class="stack editor" method="post" action="{{if .Job}}/jobs/{{.Job}}/form{{else}}/admin/jobs/form{{end}}">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+{{if .Job}}<input type="hidden" name="version" value="{{.Version}}">
+<p class="entry-help">The form changes these fields of the job file and leaves every other line as it is written; an empty field removes its key. Everything else is changed in <a class="link" href="{{$here}}?mode=yaml">YAML</a>.</p>
+{{end}}<fieldset class="stack"{{if .FormOff}} disabled{{end}}>
+<legend class="sr-only">The job</legend>
+{{if not .Job}}<div>
+<label class="entry-label" for="form-name">Name</label>
+<p class="entry-help" id="form-name-help">Lower-case letters, digits, dots, hyphens and underscores, starting with a letter or a digit.</p>
+{{$rule := nameRule "job"}}<input class="entry entry-code" id="form-name" name="name" value="{{.Name}}" pattern="{{$rule.Pattern}}" title="{{$rule.Title}}" required autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="form-name-help">
+</div>
+{{end}}<div>
+<label class="entry-label" for="form-description">Description</label>
+<input class="entry" id="form-description" name="description" value="{{.Form.Description}}" autocomplete="off">
+</div>
+<div>
+<label class="entry-label" for="form-group">Group</label>
+<p class="entry-help" id="form-group-help">The jobs of a group are listed together.</p>
+<input class="entry" id="form-group" name="group" value="{{.Form.Group}}" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="form-group-help">
+</div>
+<label class="check"><input type="checkbox" name="disabled" value="true"{{if .Form.Disabled}} checked{{end}}> Disabled: its triggers are ignored and nobody can build it</label>
+<div>
+<label class="entry-label" for="form-cron">Schedule</label>
+<p class="entry-help" id="form-cron-help"><code>triggers.cron</code>: five fields, minute hour day month weekday, such as <code>0 3 * * *</code>. Empty is no schedule.</p>
+<input class="entry entry-code" id="form-cron" name="cron" value="{{.Form.Cron}}" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="form-cron-help">
+</div>
+<div>
+<label class="entry-label" for="form-timeout">Timeout</label>
+<p class="entry-help" id="form-timeout-help">How long a build may run, a duration like <code>30m</code> or <code>2h</code>. Empty is no limit.</p>
+<input class="entry" id="form-timeout" name="timeout" value="{{.Form.Timeout}}" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="form-timeout-help">
+</div>
+<div>
+<label class="entry-label" for="form-concurrency">Concurrency</label>
+<p class="entry-help" id="form-concurrency-help">How the builds of the job share the server.</p>
+<select class="entry" id="form-concurrency" name="concurrency" aria-describedby="form-concurrency-help">
+{{$c := .Form.Concurrency}}<option value=""{{if eq $c ""}} selected{{end}}>Not set (queue)</option>
+<option value="queue"{{if eq $c "queue"}} selected{{end}}>queue: one build after another</option>
+<option value="drop"{{if eq $c "drop"}} selected{{end}}>drop: a trigger is dropped while a build is queued or running</option>
+<option value="parallel"{{if eq $c "parallel"}} selected{{end}}>parallel: builds run side by side</option>
+<option value="supersede"{{if eq $c "supersede"}} selected{{end}}>supersede: a new build cancels the older ones of its ref</option>
+</select>
+</div>
+</fieldset>
+{{$off := .FormOff}}{{$notes := .Comments}}<fieldset class="stack form-block"{{if or $off (not .Form.EditParams)}} disabled{{end}}>
+<legend class="entry-label">Params</legend>
+<input type="hidden" name="block" value="params">
+<p class="entry-help">What a build asks for, each a variable of its stages. Options, for a choice, are separated by commas.</p>
+{{if not .Form.EditParams}}<p class="notice notice-warn" role="status">These params cannot be changed through the form (a value of more than one line, an option holding a comma): use YAML.</p>
+{{end}}{{if index $notes "params"}}<p class="notice" role="note">Comments inside this block are lost when it changes.</p>
+{{end}}<div class="scroll"><table class="form-rows">
+<thead><tr><th>Name</th><th>Type</th><th>Default</th><th>Options</th><th>Description</th><th><span class="sr-only">Remove</span></th></tr></thead>
+<tbody id="param-rows">{{range .Form.Params}}{{template "paramrow" .}}{{end}}{{template "paramrow"}}</tbody>
+</table></div>
+<template id="param-row" data-rows="param-rows">{{template "paramrow"}}</template>
+<div><button type="button" class="action action-small" data-add-row="param-row">Add a param</button></div>
+</fieldset>
+<fieldset class="stack form-block"{{if or $off (not .Form.EditEnv)}} disabled{{end}}>
+<legend class="entry-label">Env</legend>
+<input type="hidden" name="block" value="env">
+<p class="entry-help">Variables every stage gets. New entries go after the others.</p>
+{{if not .Form.EditEnv}}<p class="notice notice-warn" role="status">This env cannot be changed through the form (a value of more than one line): use YAML.</p>
+{{end}}{{if index $notes "env"}}<p class="notice" role="note">Comments inside this block are lost when it changes.</p>
+{{end}}<div class="scroll"><table class="form-rows">
+<thead><tr><th>Name</th><th>Value</th><th><span class="sr-only">Remove</span></th></tr></thead>
+<tbody id="env-rows">{{range .Form.Env}}{{template "envrow" .}}{{end}}{{template "envrow"}}</tbody>
+</table></div>
+<template id="env-row" data-rows="env-rows">{{template "envrow"}}</template>
+<div><button type="button" class="action action-small" data-add-row="env-row">Add an entry</button></div>
+</fieldset>
+<fieldset class="stack form-block"{{if or $off (not .Form.EditSecrets)}} disabled{{end}}>
+<legend class="entry-label">Secrets</legend>
+<input type="hidden" name="block" value="secrets">
+<p class="entry-help">The secrets the job's stages get, by name.</p>
+{{if not .Form.EditSecrets}}<p class="notice notice-warn" role="status">These secrets cannot be changed through the form: use YAML.</p>
+{{end}}{{if index $notes "secrets"}}<p class="notice" role="note">Comments inside this block are lost when it changes.</p>
+{{end}}<div class="scroll"><table class="form-rows">
+<thead><tr><th>Name</th><th><span class="sr-only">Remove</span></th></tr></thead>
+<tbody id="secret-rows">{{range .Form.Secrets}}{{template "secretrow" .}}{{end}}{{template "secretrow" ""}}</tbody>
+</table></div>
+<template id="secret-row" data-rows="secret-rows">{{template "secretrow" ""}}</template>
+<div><button type="button" class="action action-small" data-add-row="secret-row">Add a secret</button></div>
+</fieldset>
+<fieldset class="stack form-block"{{if or $off (not .Form.EditStages)}} disabled{{end}}>
+<legend class="entry-label">Stages</legend>
+<input type="hidden" name="block" value="stages">
+<p class="entry-help">In the order the job file holds them. Needs names the stages a stage waits for, runs_on the labels of the runner it runs on, each separated by commas. A renamed stage is renamed in the needs of the others. Every other field of a stage stays as written.</p>
+{{if not .Form.EditStages}}<p class="notice notice-warn" role="status">These stages cannot be changed through the form: use YAML.</p>
+{{end}}{{if index $notes "stages"}}<p class="notice" role="note">Comments inside this block are lost when it changes.</p>
+{{end}}<div class="stack" id="stage-rows">{{range .Form.Stages}}{{template "stagerow" .}}{{end}}{{template "stagerow"}}</div>
+<template id="stage-row" data-rows="stage-rows">{{template "stagerow"}}</template>
+<div><button type="button" class="action action-small" data-add-row="stage-row">Add a stage</button></div>
+</fieldset>
+<div class="actions">
+{{if .Job}}<button class="action action-main"{{if .FormOff}} disabled{{end}}>Save</button>
+<a class="link" href="/jobs/{{.Job}}">Cancel</a>
+<a class="action action-danger editor-delete" href="/jobs/{{.Job}}/delete">Delete...</a>
+{{else}}<button class="action action-main">Create the job</button>
+<a class="link" href="/jobs">Cancel</a>
+{{end}}
+</div>
+</form>
+{{else}}<form class="stack editor" method="post" action="{{if .Job}}/jobs/{{.Job}}/edit{{else}}/admin/jobs{{end}}">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+{{if .Job}}<input type="hidden" name="version" value="{{.Version}}">
+{{end}}<div>
+<label class="entry-label" for="yaml">Job file</label>
+<p class="entry-help" id="yaml-help">YAML, as a file in the jobs directory would hold it. kipp checks it with every other job before taking it.</p>
+<textarea class="entry entry-code" id="yaml" name="yaml" rows="24" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" required aria-describedby="yaml-help">
+{{.YAML}}</textarea>
+</div>
+<div class="actions">
+<button class="action action-main">{{if .Job}}Save{{else}}Create the job{{end}}</button>
+{{if .Job}}<a class="link" href="/jobs/{{.Job}}">Cancel</a>
+<a class="action action-danger editor-delete" href="/jobs/{{.Job}}/delete">Delete...</a>
+{{else}}<a class="link" href="/jobs">Cancel</a>
+{{end}}</div>
+</form>
+{{end}}{{end}}
+{{end}}
+{{define "paramrow"}}<tr data-row>
+<td><input class="entry entry-code" name="param.name" value="{{with .}}{{.Name}}{{end}}" aria-label="Name" autocomplete="off" autocapitalize="none" spellcheck="false"></td>
+<td>{{$t := ""}}{{with .}}{{$t = .Type}}{{end}}<select class="entry" name="param.type" aria-label="Type">
+<option value="string"{{if or (eq $t "") (eq $t "string")}} selected{{end}}>string</option>
+<option value="text"{{if eq $t "text"}} selected{{end}}>text</option>
+<option value="choice"{{if eq $t "choice"}} selected{{end}}>choice</option>
+<option value="bool"{{if eq $t "bool"}} selected{{end}}>bool</option>
+</select></td>
+<td>{{if eq $t "bool"}}<select class="entry" name="param.default" aria-label="Default"><option value="false"{{if eq .Default "false"}} selected{{end}}>false</option><option value="true"{{if eq .Default "true"}} selected{{end}}>true</option></select>{{else}}<input class="entry" name="param.default" value="{{with .}}{{.Default}}{{end}}" aria-label="Default" autocomplete="off">{{end}}</td>
+<td><input class="entry" name="param.options" value="{{with .}}{{.Options}}{{end}}" aria-label="Options" autocomplete="off" spellcheck="false"></td>
+<td><input class="entry" name="param.description" value="{{with .}}{{.Description}}{{end}}" aria-label="Description" autocomplete="off"></td>
+<td><button type="button" class="action action-quiet action-small" data-remove-row>Remove</button></td>
+</tr>
+{{end}}
+{{define "envrow"}}<tr data-row>
+<td><input class="entry entry-code" name="env.name" value="{{with .}}{{.Name}}{{end}}" aria-label="Name" autocomplete="off" autocapitalize="none" spellcheck="false"></td>
+<td><input class="entry" name="env.value" value="{{with .}}{{.Value}}{{end}}" aria-label="Value" autocomplete="off" spellcheck="false"></td>
+<td><button type="button" class="action action-quiet action-small" data-remove-row>Remove</button></td>
+</tr>
+{{end}}
+{{define "secretrow"}}<tr data-row>
+<td><input class="entry entry-code" name="secret" value="{{.}}" aria-label="Name" autocomplete="off" autocapitalize="none" spellcheck="false"></td>
+<td><button type="button" class="action action-quiet action-small" data-remove-row>Remove</button></td>
+</tr>
+{{end}}
+{{define "stagerow"}}<div class="panel stack form-stage" data-row>
+<input type="hidden" name="stage.was" value="{{with .}}{{.Was}}{{end}}">
+<div class="form-stage-head">
+<input class="entry entry-code" name="stage.name" value="{{with .}}{{.Name}}{{end}}" aria-label="Stage name" placeholder="name" autocomplete="off" autocapitalize="none" spellcheck="false">
+<button type="button" class="action action-quiet action-small" data-remove-row>Remove</button>
+</div>
+<textarea class="entry entry-code" name="stage.run" rows="3" aria-label="Run" placeholder="run" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off">
+{{with .}}{{.Run}}{{end}}</textarea>
+<div class="pair">
+<input class="entry" name="stage.needs" value="{{with .}}{{.Needs}}{{end}}" aria-label="Needs" placeholder="needs" autocomplete="off" autocapitalize="none" spellcheck="false">
+<input class="entry" name="stage.runs_on" value="{{with .}}{{.RunsOn}}{{end}}" aria-label="Runs on" placeholder="runs_on" autocomplete="off" autocapitalize="none" spellcheck="false">
+</div>
+</div>
+{{end}}

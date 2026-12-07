@@ -1,0 +1,34 @@
+{{define "sudo-fields"}}{{range .Carry}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">
+{{end}}<input type="hidden" name="next" value="{{.Next}}">
+<input type="hidden" name="action" value="{{.Action}}">
+<input type="hidden" name="about" value="{{.About}}">
+{{end}}
+{{define "content"}}
+{{with .Data}}
+<div class="panel stack narrow middle">
+<h1>{{$.Title}}</h1>
+{{with $.Error}}<p class="notice notice-error" role="alert">{{.}}</p>{{end}}
+<p>You were about to {{.What}}{{with .About}} (<strong>{{.}}</strong>){{end}}. Changes to logins, tokens, secrets and jobs need {{.Asks}} once more; then for 2 hours they do not.</p>
+{{if .Refills}}<p class="sub">Nothing was changed yet: once {{.Confirmed}} the form comes back as you filled it, without its secret fields, to send again.</p>
+{{else if .Carry}}<p class="sub">Nothing was changed yet: once {{.Confirmed}} the change is made as you ticked it.</p>
+{{else}}<p class="sub">Nothing was changed yet: once {{.Confirmed}} you are back on the page you came from, to send the change again.</p>{{end}}
+{{if .HasPassword}}<form class="stack" method="post" action="/sudo">
+{{template "sudo-fields" .}}<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="text" name="name" value="{{$.User.Name}}" autocomplete="username" hidden>
+<div>
+<label class="entry-label" for="password">Your password</label>
+<input class="entry" id="password" name="password" type="password" autocomplete="current-password" required autofocus>
+</div>
+<div class="actions">
+<button class="action action-main">Confirm</button>
+</div>
+</form>
+{{end}}{{range .Providers}}<form method="post" action="/sudo/oidc/{{.Name}}">
+{{template "sudo-fields" $.Data}}<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<button class="action">Confirm with {{.Label}}</button>
+</form>
+{{end}}{{if not (or .HasPassword .Providers)}}<p class="notice">You have no password and no sign-in that can confirm it is you: ask an admin to make this change.</p>
+{{end}}<div class="actions"><a class="link" href="{{.Next}}">Cancel</a></div>
+</div>
+{{end}}
+{{end}}

@@ -1,0 +1,44 @@
+type: object
+additionalProperties: false
+description: One stage of a build.
+required: [name, needs, status, exit_code, started_at, finished_at, ran_on, tries]
+properties:
+  name:
+    type: string
+  needs:
+    type: array
+    items:
+      type: string
+    description: The stages that must end well before this one starts.
+  status:
+    $ref: StageStatus.yaml
+  exit_code:
+    type: [integer, "null"]
+  started_at:
+    $ref: NullableTimestamp.yaml
+    description: When the stage was placed on a runner or given an executor. Null while it waits for a lock or to be placed, and for a stage never placed; a running stage with no start is waiting.
+  finished_at:
+    $ref: NullableTimestamp.yaml
+  ran_on:
+    type: string
+    description: Where it ran, `local`, a runner's name, or `engine/n` for a container; empty before it starts, and always empty for whoever is not an admin, as the queue hides runners and engines from them.
+  tries:
+    type: integer
+    minimum: 1
+    description: How many times its command ran, which `retries` makes more than one; 1 for a stage that ran once or has not run.
+  reused:
+    type: object
+    additionalProperties: false
+    description: |
+      The green run the stage was reused from instead of running (the
+      stage's `reuse`): it ended success with no exit code and took no time.
+      Absent for a stage that ran, or did not.
+    required: [job, number, stage]
+    properties:
+      job:
+        type: string
+      number:
+        type: integer
+        minimum: 1
+      stage:
+        type: string

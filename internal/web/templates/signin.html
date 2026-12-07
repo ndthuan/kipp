@@ -1,0 +1,100 @@
+{{define "scripts"}}<script src="{{static "lists.js"}}" defer></script>{{end}}
+{{define "content"}}
+{{with .Data}}
+<div class="head">
+<h1>Sign-in</h1>
+<div class="head-actions">
+<details class="build drop"{{if $.Fill.Is "provider"}} open{{end}}>
+<summary class="action action-main">Add a provider</summary>
+<form class="panel stack pop" id="add" method="post" action="/admin/sign-in">
+<h2>Add a provider</h2>
+{{with $.Fill.Refusal "provider"}}<p class="notice notice-error" role="alert">{{.}}</p>
+{{end}}<input type="hidden" name="csrf" value="{{$.CSRF}}">
+{{with $.Once}}<input type="hidden" name="once" value="{{.}}">
+{{end}}<div>
+<label class="entry-label" for="provider-name">Name</label>
+<p class="entry-help" id="provider-name-help">Lower-case letters, digits, dot, dash and underscore. It is in the redirect URI, so it cannot be changed.</p>
+<input class="entry" id="provider-name" name="name" value="{{$.Fill.Value "provider" "name"}}" maxlength="64" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="provider-name-help" required>
+</div>
+{{template "provider-fields" (providerEntry "provider" "add" nil $.Fill)}}
+<div>
+<label class="entry-label" for="add-secret">Client secret</label>
+<p class="entry-help" id="add-secret-help">The secret the provider gave kipp's client. It is sealed with the server's key and never shown again.</p>
+<input class="entry" id="add-secret" name="secret" type="password" autocomplete="off" aria-describedby="add-secret-help" required>
+</div>
+<div><button class="action action-main">Add the provider</button></div>
+</form>
+</details>
+</div>
+</div>
+{{with .Notice}}<p class="notice" role="status">{{.}}</p>{{end}}
+<p class="lead">People sign in through an OpenID Connect provider with a button on the login page, and kipp takes the provider's word for their email. A sign-in passes when any one of a provider's rules holds; an email or a domain rule needs an email the provider verified.</p>
+{{if not .Offered}}<p class="notice notice-warn">kipp was started without <code>--base-url</code>, so no sign-in is offered: the login page shows no provider until it is started with one.</p>
+{{end}}{{range .Providers}}<section class="panel stack provider" id="provider-{{.Name}}" aria-labelledby="provider-{{.Name}}-heading">
+<div class="head">
+<h2 id="provider-{{.Name}}-heading">{{.Label}} <span class="sub"><code>{{.Name}}</code></span></h2>
+<div class="head-actions">
+{{$open := $.Fill.IsRow "provider-edit" .Name}}<details class="build drop"{{if $open}} open{{end}}>
+<summary class="action action-small">Change</summary>
+<form class="panel stack pop" method="post" action="/admin/sign-in/{{.Name}}">
+<h2>Change <code>{{.Name}}</code></h2>
+{{with $.Fill.RowRefusal "provider-edit" .Name}}<p class="notice notice-error" role="alert">{{.}}</p>
+{{end}}<input type="hidden" name="csrf" value="{{$.CSRF}}">
+{{template "provider-fields" (providerEntry "provider-edit" .Name . $.Fill)}}
+<div><button class="action action-main">Save the provider</button></div>
+</form>
+</details>
+<details class="build drop"{{if $.Fill.IsRow "provider-secret" .Name}} open{{end}}>
+<summary class="action action-small">New secret</summary>
+<form class="panel stack pop" method="post" action="/admin/sign-in/{{.Name}}/secret">
+<h2>New client secret for <code>{{.Name}}</code></h2>
+{{with $.Fill.RowRefusal "provider-secret" .Name}}<p class="notice notice-error" role="alert">{{.}}</p>
+{{end}}<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<div>
+<label class="entry-label" for="secret-{{.Name}}">Client secret</label>
+<input class="entry" id="secret-{{.Name}}" name="secret" type="password" autocomplete="off" required>
+</div>
+<div><button class="action action-main">Set the secret</button></div>
+</form>
+</details>
+<a class="action action-quiet action-small" href="/admin/sign-in/{{.Name}}/remove">Remove</a>
+</div>
+</div>
+<dl class="facts">
+<div><dt>Issuer</dt><dd><code>{{.Issuer}}</code></dd></div>
+<div><dt>Client id</dt><dd><code>{{.ClientID}}</code></dd></div>
+<div><dt>Redirect URI</dt><dd>{{with .RedirectURI}}<code>{{.}}</code>{{else}}<span class="sub">none without <code>--base-url</code></span>{{end}}</dd></div>
+<div><dt>Allowed emails</dt><dd>{{with .AllowEmails}}{{join .}}{{else}}<span class="sub">none</span>{{end}}</dd></div>
+<div><dt>Allowed domains</dt><dd>{{with .AllowDomains}}{{join .}}{{else}}<span class="sub">none</span>{{end}}</dd></div>
+<div><dt>Allowed claims</dt><dd>{{with .AllowClaims}}{{join .}}{{else}}<span class="sub">none</span>{{end}}</dd></div>
+<div><dt>Admin emails</dt><dd>{{with .AdminEmails}}{{join .}}{{else}}<span class="sub">none</span>{{end}}</dd></div>
+<div><dt>Create users</dt><dd>{{if .CreateUsers}}on: someone the rules let in gets a user of their own{{else}}off: only a linked user signs in{{end}}</dd></div>
+<div><dt>Linked</dt><dd>{{.Linked}} {{if eq .Linked 1}}user{{else}}users{{end}}</dd></div>
+</dl>
+</section>
+{{else}}<p class="sub">No provider is added: people log in with a password only.</p>
+{{end}}
+{{end}}
+{{end}}
+{{define "provider-fields"}}{{$id := .ID}}<div>
+<label class="entry-label" for="{{$id}}-label">Label</label>
+<p class="entry-help" id="{{$id}}-label-help">What the login page's button says after "Sign in with". Empty is the name.</p>
+<input class="entry" id="{{$id}}-label" name="label" value="{{.Label}}" maxlength="64" autocomplete="off" aria-describedby="{{$id}}-label-help">
+</div>
+<div>
+<label class="entry-label" for="{{$id}}-issuer">Issuer</label>
+<p class="entry-help" id="{{$id}}-issuer-help">The provider's issuer URL: https://, or http:// on this machine. kipp reads its discovery document when it is set.</p>
+<input class="entry" id="{{$id}}-issuer" name="issuer" type="url" value="{{.Issuer}}" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="{{$id}}-issuer-help" required>
+</div>
+<div>
+<label class="entry-label" for="{{$id}}-client">Client id</label>
+<input class="entry" id="{{$id}}-client" name="client_id" value="{{.ClientID}}" maxlength="256" autocomplete="off" autocapitalize="none" spellcheck="false" required>
+</div>
+{{range .Lists}}<div>
+<label class="entry-label" for="{{$id}}-{{.Field}}">{{.Label}}</label>
+<p class="entry-help" id="{{$id}}-{{.Field}}-help">{{.Help}}</p>
+<textarea class="entry" id="{{$id}}-{{.Field}}" name="{{.Field}}" rows="2" data-list="{{.Item}}" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="{{$id}}-{{.Field}}-help">{{listText .Values}}</textarea>
+</div>
+{{end}}<label class="check"><input type="checkbox" name="create_users"{{if .CreateUsers}} checked{{end}}> Create a user for someone the rules let in whom no user is linked to</label>
+<label class="check"><input type="checkbox" name="no_check"{{if .NoCheck}} checked{{end}}> Do not read the issuer's discovery document now: the provider cannot be reached from here yet</label>
+{{end}}
