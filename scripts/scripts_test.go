@@ -16,12 +16,12 @@ func checkVersion(args ...string) error {
 }
 
 func TestABuildVersionIsAReleaseTagOrWhatGitDescribeSaysAndNothingElse(t *testing.T) {
-	for _, v := range []string{"v0.1.0", "0.1.0", "v1.2.3-rc.1", "v0.1.0-3-gabc1234", "v0.1.0-3-gabc1234-dirty", "abc1234", "abc1234-dirty", "latest-r1-0123456789ab", "latest-r1234-0123456789ab", "latest-r1234-0123456789ab-dirty"} {
+	for _, v := range []string{"v0.1.0", "0.1.0", "v1.2.3-rc.1", "v0.1.0-3-gabc1234", "v0.1.0-3-gabc1234-dirty", "abc1234", "abc1234-dirty", "latest-r1-0123456789ab", "latest-r1-0123456", "latest-r1234-0123456-dirty", "latest-r1234-0123456789ab", "latest-r1234-0123456789ab-dirty"} {
 		if err := checkVersion(v); err != nil {
 			t.Errorf("%q refused: %v", v, err)
 		}
 	}
-	for _, v := range []string{"", "v1", "v1.2", "v1.2.3;touch x", "$(id)", "v1.2.3 ", "v1.2.3\nx", "abc12", "ABC1234", "-v1.2.3", "v1.2.3-", "a/b", "latest", "latest-1-abc", "latest-r-0123456789ab", "latest-r0-0123456789ab", "latest-r01-0123456789ab", "latest-20260102030405-0123456789ab", "latest-20260102030405-0123456789ab-dirty", "latest-r12-0123456789ab;x"} {
+	for _, v := range []string{"", "v1", "v1.2", "v1.2.3;touch x", "$(id)", "v1.2.3 ", "v1.2.3\nx", "abc12", "ABC1234", "-v1.2.3", "v1.2.3-", "a/b", "latest", "latest-1-abc", "latest-r-0123456789ab", "latest-r0-0123456789ab", "latest-r01-0123456789ab", "latest-20260102030405-0123456789ab", "latest-20260102030405-0123456789ab-dirty", "latest-r12-0123456789ab;x", "latest-r12-012345", "latest-r12-0123456789abc"} {
 		if checkVersion(v) == nil {
 			t.Errorf("%q taken", v)
 		}
@@ -441,7 +441,7 @@ func TestABuildOfNoReleaseTagIsLatestWithItsCommitCountAndHash(t *testing.T) {
 	git("tag", "latest")
 	git("commit", "-q", "--allow-empty", "-m", "d")
 	git("commit", "-q", "--allow-empty", "-m", "e")
-	want := "latest-r3-" + git("rev-parse", "--short=12", "HEAD")
+	want := "latest-r3-" + git("rev-parse", "--short=7", "HEAD")
 	if got := buildVersion(t, dir); got != want {
 		t.Fatalf("version %q, want %q", got, want)
 	}

@@ -112,7 +112,8 @@
 <div class="actions">
 {{if .Job}}<button class="action action-main"{{if .FormOff}} disabled{{end}}>Save</button>
 <a class="link" href="/jobs/{{.Job}}">Cancel</a>
-<a class="action action-danger editor-delete" href="/jobs/{{.Job}}/delete">Delete...</a>
+<a class="action editor-delete" href="/jobs/{{.Job}}/rename">Rename...</a>
+<a class="action action-danger" href="/jobs/{{.Job}}/delete">Delete...</a>
 {{else}}<button class="action action-main">Create the job</button>
 <a class="link" href="/jobs">Cancel</a>
 {{end}}
@@ -130,7 +131,8 @@
 <div class="actions">
 <button class="action action-main">{{if .Job}}Save{{else}}Create the job{{end}}</button>
 {{if .Job}}<a class="link" href="/jobs/{{.Job}}">Cancel</a>
-<a class="action action-danger editor-delete" href="/jobs/{{.Job}}/delete">Delete...</a>
+<a class="action editor-delete" href="/jobs/{{.Job}}/rename">Rename...</a>
+<a class="action action-danger" href="/jobs/{{.Job}}/delete">Delete...</a>
 {{else}}<a class="link" href="/jobs">Cancel</a>
 {{end}}</div>
 </form>

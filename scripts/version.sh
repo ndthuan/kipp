@@ -10,7 +10,7 @@ if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
 	exit 1
 fi
 count=$(git rev-list --count HEAD)
-hash=$(git rev-parse --short=12 HEAD)
+hash=$(git rev-parse --short=7 HEAD)
 dirty=
 git diff --quiet HEAD -- 2>/dev/null || dirty=-dirty
 echo "latest-r$count-$hash$dirty"

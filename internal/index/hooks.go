@@ -19,10 +19,13 @@ var hookEvents = []string{"pull_request", "push"}
 
 // HookPlan is the webhook kipp keeps on every repo of an owner job. A URL
 // that is empty, or a secret that is not set, is the reason in Off: no
-// hook is touched and the repos are left to the scan.
+// hook is touched and the repos are left to the scan. Was are the URLs of
+// the names the owner job was renamed from: a hook at one of them, and none
+// at URL, is the job's, and is moved to URL.
 type HookPlan struct {
 	URL, Secret string
 	Off         string
+	Was         []string
 }
 
 // HookChange is how a repo's webhook stands after kipp looked at it.
@@ -74,6 +77,14 @@ func (p HookPlan) manage(ctx context.Context, gh *github.Client, row store.Owner
 	spec := github.HookSpec{URL: p.URL, Secret: p.Secret, Events: hookEvents}
 	fp = fingerprint(spec)
 	i := indexOfURL(hooks, p.URL)
+	for _, was := range p.Was {
+		if i >= 0 {
+			break
+		}
+		if i = indexOfURL(hooks, was); i >= 0 {
+			row.HookFP = ""
+		}
+	}
 	switch {
 	case i < 0:
 		err = gh.CreateHook(ctx, row.Repo, spec)

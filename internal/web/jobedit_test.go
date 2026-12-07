@@ -850,3 +850,36 @@ func TestANewJobFromTheFormIsRefusedWithTheFormFilled(t *testing.T) {
 	res, _ = je.form(t, je.login(t, "bob"), "/admin/jobs/form", url.Values{"name": {"bobs"}})
 	eq(t, "bob", res.StatusCode, http.StatusForbidden)
 }
+
+func TestARenameFromTheJobsSettingsMovesItsBuildsAndTheOldLinksLeadToTheNewName(t *testing.T) {
+	je := jobsSite(t, jobstore.Store)
+	admin := je.sudoAdmin(t)
+	b := &store.Build{Job: "smoke", Status: store.Success, Trigger: "api"}
+	must(t, je.st.CreateBuild(context.Background(), b))
+	_, page := get(t, admin, je.srv.URL+"/jobs/smoke/edit")
+	contains(t, page, `href="/jobs/smoke/rename"`)
+	code, page := get(t, admin, je.srv.URL+"/jobs/smoke/rename")
+	eq(t, "the rename page", code, http.StatusOK)
+	contains(t, page, "Rename the job smoke", `name="to"`, "Rename smoke")
+	res, _ := je.form(t, admin, "/jobs/smoke/rename", url.Values{"to": {"slow"}, "version": {versionOf(t, page)}})
+	eq(t, "a name taken", res.StatusCode, http.StatusConflict)
+	res, _ = je.form(t, admin, "/jobs/smoke/rename", url.Values{"to": {"checks"}, "version": {versionOf(t, page)}})
+	eq(t, "renamed", res.StatusCode, http.StatusSeeOther)
+	eq(t, "to its new page", res.Header.Get("Location"), "/jobs/checks?done=job-renamed")
+	_, page = get(t, admin, je.srv.URL+"/jobs/checks?done=job-renamed")
+	contains(t, page, "The job is renamed")
+	code, _ = get(t, admin, je.srv.URL+"/jobs/checks/"+strconv.Itoa(b.Number))
+	eq(t, "the build under the new name", code, http.StatusOK)
+	for old, want := range map[string]string{
+		"/jobs/smoke":                           "/jobs/checks",
+		"/jobs/smoke/" + strconv.Itoa(b.Number): "/jobs/checks/" + strconv.Itoa(b.Number),
+		"/jobs/smoke/history?before=3":          "/jobs/checks/history?before=3",
+	} {
+		req, err := http.NewRequest(http.MethodGet, je.srv.URL+old, nil)
+		must(t, err)
+		res, _ := do(t, admin, req)
+		eq(t, old+" redirects", res.StatusCode, http.StatusFound)
+		eq(t, old+" leads to", res.Header.Get("Location"), want)
+	}
+	contains(t, je.audit(t), "admin job.rename checks")
+}

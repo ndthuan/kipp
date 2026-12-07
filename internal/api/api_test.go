@@ -64,6 +64,7 @@ type env struct {
 	aide      string
 	viewer    string
 	reloadErr atomic.Pointer[error]
+	publish   *atomic.Pointer[func(context.Context, *config.Snapshot)]
 }
 
 var testSecretKey = []byte("an obvious test secret key 32 b.")
@@ -81,13 +82,20 @@ func newEnv(t *testing.T, tune ...func(*API)) *env {
 	quiet := slog.New(slog.DiscardHandler)
 	ctx, stop := context.WithCancel(context.Background())
 	d := dispatch.New(st, runner.Local{}, dispatch.Options{DataDir: dir, Logger: quiet})
+	publish := &atomic.Pointer[func(context.Context, *config.Snapshot)]{}
 	js := jobstore.New(jobstore.Options{Mode: jobstore.Store, Dir: jobs, Store: st, Log: quiet,
-		Publish: func(_ context.Context, snap *config.Snapshot) { d.SetSnapshot(snap) }})
+		Publish: func(ctx context.Context, snap *config.Snapshot) {
+			if through := publish.Load(); through != nil {
+				(*through)(ctx, snap)
+				return
+			}
+			d.SetSnapshot(snap)
+		}})
 	_, err = js.Load(ctx)
 	must(t, err)
 	stopped := make(chan struct{})
 	go func() { d.Run(ctx); close(stopped) }()
-	e := &env{st: st, dir: dir, jobs: js, client: &http.Client{Timeout: waitfor.Safety, Transport: &http.Transport{DisableKeepAlives: true}}}
+	e := &env{st: st, dir: dir, jobs: js, publish: publish, client: &http.Client{Timeout: waitfor.Safety, Transport: &http.Transport{DisableKeepAlives: true}}}
 	e.api = New(Deps{Auth: auth.New(st, time.Hour, []byte("an obvious test device key 32 b.")), Dispatch: d, Store: st, Jobs: js, Version: "test", Logger: quiet,
 		Reload: func(context.Context) error {
 			if err := e.reloadErr.Load(); err != nil {

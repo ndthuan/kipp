@@ -17,6 +17,7 @@ const (
 	HowFiles   = "files"
 	HowRevert  = "revert"
 	HowResolve = "resolve"
+	HowRename  = "rename"
 )
 
 // AuthorKipp is the author of a version a load found on disk.
@@ -42,10 +43,12 @@ type JobEdit struct {
 	Base    string
 }
 
-// JobChanges are written in one transaction: Versions are appended (their
-// IDs set), then Edits are put, Retire is removed from the edits, and Files
-// says what each job file's decoded hash now is ("" for a file gone).
+// JobChanges are written in one transaction: Rename moves what is kept
+// under a job's name first, then Versions are appended (their IDs set),
+// Edits are put, Retire is removed from the edits, and Files says what
+// each job file's decoded hash now is ("" for a file gone).
 type JobChanges struct {
+	Rename   *Rename
 	Versions []*JobVersion
 	Edits    map[string]JobEdit
 	Retire   []string
@@ -59,7 +62,12 @@ const MarkSeed = "seed"
 
 // ApplyJobChanges writes c.
 func (s *Store) ApplyJobChanges(ctx context.Context, c JobChanges) error {
-	return s.inTx(ctx, func(tx *sql.Tx) error {
+	undo := func() {}
+	err := s.inTx(ctx, func(tx *sql.Tx) error {
+		var err error
+		if undo, err = applyRename(ctx, tx, c.Rename); err != nil {
+			return err
+		}
 		for _, step := range []func(context.Context, *sql.Tx, JobChanges) error{addVersions, putEdits, retireEdits, putFiles, putMark} {
 			if err := step(ctx, tx, c); err != nil {
 				return err
@@ -67,6 +75,28 @@ func (s *Store) ApplyJobChanges(ctx context.Context, c JobChanges) error {
 		}
 		return nil
 	})
+	if err != nil {
+		undo()
+	}
+	return err
+}
+
+func applyRename(ctx context.Context, tx *sql.Tx, r *Rename) (undo func(), err error) {
+	undo = func() {}
+	if r == nil {
+		return undo, nil
+	}
+	if err := renameJob(ctx, tx, r); err != nil {
+		return undo, err
+	}
+	if r.Files == nil {
+		return undo, nil
+	}
+	back, err := r.Files(r.Moved)
+	if err != nil {
+		return undo, err
+	}
+	return back, nil
 }
 
 func addVersions(ctx context.Context, tx *sql.Tx, c JobChanges) error {

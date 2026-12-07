@@ -58,6 +58,8 @@ paths:
     $ref: paths/jobs_name_versions_id.yaml
   /jobs/{name}/versions/{id}/restore:
     $ref: paths/jobs_name_versions_id_restore.yaml
+  /jobs/{name}/rename:
+    $ref: paths/jobs_name_rename.yaml
   /jobs/{name}/builds:
     $ref: paths/jobs_name_builds.yaml
   /jobs/{name}/builds/{number}:

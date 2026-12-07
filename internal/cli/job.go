@@ -25,13 +25,14 @@ const jobUsage = `job get <name>
        kipp job put <name> [-f <file>|-] [--if-match <etag>]
        kipp job edit <name>
        kipp job rm <name> [--if-match <etag>]
+       kipp job mv <name> <new name> [--if-match <etag>]
        kipp job history <name>
        kipp job restore <name> <version> [--if-match <etag>]
        kipp job resolve <name> file|edit
        kipp job export <dir> [--force]
        kipp job import <dir> --data <dir>`
 
-var jobArgs = map[string]int{"get": 1, "put": 1, "edit": 1, "rm": 1, "history": 1, "restore": 2, "resolve": 2, "export": 1}
+var jobArgs = map[string]int{"get": 1, "put": 1, "edit": 1, "rm": 1, "mv": 2, "history": 1, "restore": 2, "resolve": 2, "export": 1}
 
 var runEditor = func(editor, path string, stdin io.Reader, stdout, stderr io.Writer) error {
 	cmd := exec.Command("/bin/sh", "-c", editor+` "$1"`, "sh", path)
@@ -52,7 +53,7 @@ func cmdJob(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	connect := clientFlags(fs)
 	j := &jobCmd{stdin: stdin, stdout: stdout, stderr: stderr}
 	fs.StringVar(&j.file, "f", "-", "put: the job `file` to send; - is stdin")
-	fs.StringVar(&j.ifMatch, "if-match", "", "put, rm, restore: the `etag` the change is made over, instead of a fresh read's")
+	fs.StringVar(&j.ifMatch, "if-match", "", "put, rm, mv, restore: the `etag` the change is made over, instead of a fresh read's")
 	fs.BoolVar(&j.force, "force", false, "export: write into a directory that is not empty, replacing its job files")
 	data := fs.String("data", "", "import: the server's data `directory`")
 	positional, err := parseArgs(fs, args)
@@ -86,6 +87,8 @@ func (j *jobCmd) run(sub string, args []string) error {
 		return j.edit(args[0])
 	case "rm":
 		return j.rm(args[0])
+	case "mv":
+		return j.mv(args[0], args[1])
 	case "history":
 		return j.history(args[0])
 	case "restore":
@@ -261,6 +264,44 @@ func (j *jobCmd) rm(name string) error {
 		say(j.stdout, "job %s deleted", name)
 	}
 	return err
+}
+
+type renamed struct {
+	Source string `json:"source"`
+	Moved  []struct {
+		From string `json:"from"`
+		To   string `json:"to"`
+	} `json:"moved"`
+	Notes []string `json:"notes"`
+}
+
+func (j *jobCmd) mv(name, to string) error {
+	etag, err := j.etag(name, false)
+	if err != nil {
+		return err
+	}
+	sent, err := json.Marshal(map[string]string{"name": to})
+	if err != nil {
+		return err
+	}
+	_, data, err := j.c.doWith(http.MethodPost, jobPath(name)+"/rename", sent, http.Header{"If-Match": {etag}})
+	if err != nil {
+		return err
+	}
+	var r renamed
+	if err := json.Unmarshal(data, &r); err != nil {
+		return err
+	}
+	say(j.stdout, "job %s renamed %s (%s)", name, to, r.Source)
+	for _, m := range r.Moved {
+		if m.From != name {
+			say(j.stdout, "  %s is now %s", m.From, m.To)
+		}
+	}
+	for _, n := range r.Notes {
+		say(j.stdout, "note: %s", n)
+	}
+	return nil
 }
 
 type jobVersion struct {

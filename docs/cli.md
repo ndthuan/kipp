@@ -278,6 +278,7 @@ kipp job get <name>
 kipp job put <name> [-f <file>|-] [--if-match <etag>]
 kipp job edit <name>
 kipp job rm <name> [--if-match <etag>]
+kipp job mv <name> <new name> [--if-match <etag>]
 kipp job history <name>
 kipp job restore <name> <version> [--if-match <etag>]
 kipp job resolve <name> file|edit
@@ -306,9 +307,20 @@ or refused) is its `serve --job-edits`.
   job meanwhile, or the set refuses it), the edited YAML is kept in its
   file and stderr names the path: edit again, or `put -f` that file.
 - `rm` deletes the job, over a fresh `ETag` or `--if-match`.
+- `mv` renames the job, over a fresh `ETag` or `--if-match`, keeping its
+  history: its builds with their numbers, logs, artifacts, test results
+  and metrics, its build counter, its versions and its permissions move
+  to the new name, and so do the repos and children of an owner or
+  multibranch job ([Renaming a job](jobs.md#renaming-a-job)). It prints
+  `job <name> renamed <new name> (<source>)`, a line for each repo and
+  child moved, and a `note:` line for what does not follow, such as the
+  commit statuses GitHub already holds under the old name. A name in use,
+  and a build of the job or of a child that is queued or running, refuse
+  it.
 - `history` prints each version of the job, newest first, one to a line:
   the version, the time (UTC), the author and how it was made, and
-  `deleted` for a deletion ([History](jobs.md#history)).
+  `deleted` for a deletion ([History](jobs.md#history)). A renamed job's
+  history holds the versions it had under its old name.
 - `restore` makes the YAML of a version the job's newest version, and brings
   back a job that was deleted.
 - `resolve` settles an edit that waits in conflict: `file` retires the edit,

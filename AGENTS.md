@@ -95,7 +95,7 @@ docs/ are the user's view: the job file, the commands, the data directory.
 
 English, a subject of at most 80 characters that says what the change
 does, and if there is a body, an empty second line before it. Commit under
-your own name and email, in UTC (see A public repository).
+your own name and email, in UTC (see What reaches the public repository).
 
 ## Public surfaces
 
@@ -198,22 +198,24 @@ commit as the change.
   obvious test value.
 - ASCII punctuation only: straight quotes, hyphens, three dots.
 
-## A public repository
+## What reaches the public repository
 
-Everything here is public, the history included, and stays so after a
-force push: GitHub keeps every pull request's commits. So nothing of
-anyone's own deployment goes into a file, a commit message, a branch name
-or a pull request:
+Everything outside the internal block at the end of this file is exported to
+the public repository, and the public history stays so after a force push:
+GitHub keeps every pull request's commits. So nothing of anyone's own
+deployment goes into a file, a commit message, a branch name or a pull
+request:
 
 - no hostname, domain, IP address, machine or runner name, path under a
   home directory, or account of a real installation; tests and docs use
   `example.com`, `ci.example.com`, `192.0.2.x` and made-up names;
 - no key of an outside tracker (a ticket, an issue in another system) in a
-  commit message or a branch name; say what the change does instead;
+  public commit message, a branch name or a pull request; say what the
+  change does instead;
 - no CI configuration of a private installation (`.kipp.yml` and the
-  like); kipp's CI is the GitHub Actions in `.github/workflows`, and no
-  outside server reports commit statuses or receives webhooks from this
-  repository;
+  like); the public CI is the GitHub Actions in `.github/workflows`, and no
+  outside server reports commit statuses or receives webhooks from the
+  public repository;
 - commits are made in UTC (`TZ=UTC git commit`, and for a rebase
   `TZ=UTC`, so author and committer dates both carry `+0000`).
 
@@ -227,7 +229,7 @@ and new files are uploaded before old ones are removed), and the image
 `ghcr.io/ndthuan/kipp:latest`. Nothing else is tagged.
 
 A build is named by `scripts/version.sh`: `git describe` of the newest
-`vX.Y.Z` tag when there is one, else `latest-r<N>-<12 hex of the
+`vX.Y.Z` tag when there is one, else `latest-r<N>-<7 hex of the
 commit>`, N being `git rev-list --count HEAD` (so a larger N is a newer
 build, and a shallow clone, which cannot count, is refused), with `-dirty` for changes not committed. Such a name is
 never a release, so the update check and `kipp upgrade` offer nothing to
@@ -291,3 +293,4 @@ it as their instructions: `.github/CODEOWNERS` names the owner for every
 file, so every pull request asks for the owner's review. To review a pull
 request from a fork, coding agents read AGENTS.md from `main`, not from
 the pull request.
+
