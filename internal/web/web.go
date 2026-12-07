@@ -397,11 +397,39 @@ func (s *Site) fail(w http.ResponseWriter, r *http.Request, err error) {
 		s.askSudo(w, r)
 		return
 	}
+	if errors.Is(err, api.ErrNotFound) && s.toRenamed(w, r) {
+		return
+	}
 	code, msg := refusal(w, err)
 	if code == http.StatusInternalServerError && r.Context().Err() == nil {
 		slog.Error("web", "method", r.Method, "path", r.URL.Path, "err", err)
 	}
 	s.errorPage(w, r, code, http.StatusText(code), msg)
+}
+
+func (s *Site) toRenamed(w http.ResponseWriter, r *http.Request) bool {
+	rest, ok := strings.CutPrefix(r.URL.EscapedPath(), "/jobs/")
+	if r.Method != http.MethodGet || !ok || s.st == nil {
+		return false
+	}
+	escaped, tail, _ := strings.Cut(rest, "/")
+	name, err := url.PathUnescape(escaped)
+	if err != nil {
+		return false
+	}
+	to, err := s.st.RenamedTo(r.Context(), name)
+	if err != nil || to == "" {
+		return false
+	}
+	target := jobPath(to)
+	if tail != "" {
+		target += "/" + tail
+	}
+	if r.URL.RawQuery != "" {
+		target += "?" + r.URL.RawQuery
+	}
+	redirect(w, r, target, http.StatusFound)
+	return true
 }
 
 func refusal(w http.ResponseWriter, err error) (int, string) {

@@ -877,6 +877,7 @@ func (s *server) handler() http.Handler {
 		Forget:  s.st.ForgetDeliveries,
 		Client:  clientAddress(a),
 		Index:   s.ix,
+		Renamed: s.st.RenamedTo,
 		Rescan: func(job string) error {
 			if s.scanner == nil {
 				return nil
@@ -1000,9 +1001,15 @@ func (s *server) hookPlan(ctx context.Context, owner string) index.HookPlan {
 	case err != nil:
 		return index.HookPlan{Off: err.Error()}
 	}
-	return index.HookPlan{
-		URL: webhook.JobURL(s.publicURL, owner), Secret: secret,
+	plan := index.HookPlan{URL: webhook.JobURL(s.publicURL, owner), Secret: secret}
+	was, err := s.st.RenamedFrom(ctx, owner)
+	if err != nil {
+		s.log.Error("reading the names an owner job was renamed from", "job", owner, "err", err)
 	}
+	for _, old := range was {
+		plan.Was = append(plan.Was, webhook.JobURL(s.publicURL, old))
+	}
+	return plan
 }
 
 func (s *server) appClient(ctx context.Context, app *config.App, login string) (*github.Client, error) {

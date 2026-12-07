@@ -335,6 +335,9 @@ func (d *Dispatcher) trigger(ctx context.Context, req TriggerRequest) (*store.Bu
 func (d *Dispatcher) enqueue(ctx context.Context, snap *config.Snapshot, job *config.Job, req TriggerRequest, params map[string]string) (*store.Build, func(), error) {
 	d.queueMu.Lock()
 	defer d.queueMu.Unlock()
+	if d.Snapshot().Jobs[job.Name] == nil {
+		return nil, nil, fmt.Errorf("%w: %s", ErrUnknownJob, job.Name)
+	}
 	why, err := d.dropReason(ctx, job, req.Kind)
 	if err != nil {
 		return nil, nil, err

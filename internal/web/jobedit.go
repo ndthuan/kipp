@@ -22,6 +22,7 @@ const (
 	saveFormRoute   = "POST /jobs/{name}/form"
 	disableRoute    = "POST /jobs/{name}/disable"
 	enableRoute     = "POST /jobs/{name}/enable"
+	renameRoute     = "POST /jobs/{name}/rename"
 )
 
 const historyPage = 20
@@ -40,6 +41,8 @@ func (s *Site) jobEditRoutes(mux *http.ServeMux) {
 	mux.HandleFunc(enableRoute, s.withUser(s.setDisabled(false)))
 	mux.HandleFunc("GET /jobs/{name}/delete", s.withUser(s.confirmDeleteJob))
 	mux.HandleFunc("POST /jobs/{name}/delete", s.withUser(s.deleteJob))
+	mux.HandleFunc("GET /jobs/{name}/rename", s.withUser(s.confirmRenameJob))
+	mux.HandleFunc(renameRoute, s.withUser(s.renameJob))
 	mux.HandleFunc("GET /jobs/{name}/history", s.withUser(s.jobHistory))
 	mux.HandleFunc("POST /jobs/{name}/history/{id}/restore", s.withUser(s.restoreJob))
 	mux.HandleFunc("POST /jobs/{name}/resolve", s.withUser(s.resolveJob))
@@ -477,6 +480,41 @@ func (s *Site) deleteJob(w http.ResponseWriter, r *http.Request, u *store.User) 
 		return
 	}
 	done(w, r, "/admin/jobs/deleted", "job-deleted")
+}
+
+func (s *Site) confirmRenameJob(w http.ResponseWriter, r *http.Request, u *store.User) {
+	name := r.PathValue("name")
+	err := s.editsOn(u)
+	var d jobstore.Definition
+	if err == nil {
+		d, err = s.api.Service().JobDefinition(r.Context(), u, name)
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	lines := []string{
+		"Its builds keep their numbers, with their logs, artifacts, test results and metrics, and the next build takes the next number. Its versions, its permissions and its secrets' scopes follow it, and links by the old name lead to the new one.",
+		"A build of it that is queued or running refuses the rename: let it end first.",
+	}
+	if d.Origin != jobstore.FromStore {
+		lines = append(lines, "It has a job file. In files mode the file is renamed; in store mode it stays, with a deletion kept over it.")
+	}
+	s.confirm(w, r, jobPath(name), confirmData{
+		Heading: "Rename the job " + name, Lines: lines,
+		Input:  &textInput{Name: "to", Label: "New name", Help: "Lower-case letters, digits, dot, dash and underscore."},
+		Button: "Rename " + name, Back: jobPath(name),
+		Hidden: []hiddenField{{"version", d.Hash}},
+	})
+}
+
+func (s *Site) renameJob(w http.ResponseWriter, r *http.Request, u *store.User) {
+	to := strings.TrimSpace(r.PostFormValue("to"))
+	if _, err := s.api.Service().RenameJob(r.Context(), u, api.SessionFrom(r.Context()), r.PathValue("name"), to, r.PostFormValue("version"), store.HowWeb); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	done(w, r, jobPath(to), "job-renamed")
 }
 
 type versionRow struct {

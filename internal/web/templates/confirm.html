@@ -8,6 +8,11 @@
 {{end}}{{with $.Once}}<input type="hidden" name="once" value="{{.}}">
 {{end}}
 {{with .Check}}<label class="check"><input type="checkbox" name="{{.Name}}"> {{.Label}}</label>
+{{end}}{{with .Input}}<div>
+<label class="entry-label" for="confirm-{{.Name}}">{{.Label}}</label>
+<p class="entry-help" id="confirm-{{.Name}}-help">{{.Help}}</p>
+<input class="entry entry-code" id="confirm-{{.Name}}" name="{{.Name}}" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="confirm-{{.Name}}-help" required>
+</div>
 {{end}}<div class="actions">
 <button class="action action-danger">{{.Button}}</button>
 <a class="link" href="{{.Back}}">{{or .BackLabel "Cancel"}}</a>

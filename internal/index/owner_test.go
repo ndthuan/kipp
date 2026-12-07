@@ -364,3 +364,19 @@ func TestAnOwnerJobIsNotTriggeredAndHasNoBuildOfItsOwn(t *testing.T) {
 		t.Fatalf("owner = %+v", o)
 	}
 }
+
+func TestAHookAtTheURLOfANameTheOwnerJobWasRenamedFromIsMovedNotDoubled(t *testing.T) {
+	f := newOwnerFixture(t, map[string]string{"acme": ownerJob}, account())
+	f.mu.Lock()
+	f.plan.URL = "https://ci.example.org/api/v1/hooks/github/old-acme"
+	f.mu.Unlock()
+	f.scanNow()
+	site := f.acct.find("site")
+	f.mu.Lock()
+	f.plan = HookPlan{URL: "https://ci.example.org/api/v1/hooks/github/acme", Secret: "s1", Was: []string{"https://ci.example.org/api/v1/hooks/github/old-acme"}}
+	f.mu.Unlock()
+	f.scanNow()
+	if len(site.hooks) != 1 || site.hooks[0].URL != "https://ci.example.org/api/v1/hooks/github/acme" {
+		t.Fatalf("hooks = %+v", site.hooks)
+	}
+}

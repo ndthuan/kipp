@@ -1988,6 +1988,96 @@ paths:
       tags:
         - jobs
       x-kipp-package: api
+  /jobs/{name}/rename:
+    post:
+      description: |
+        For an admin: an admin's API token, or an admin's browser session in
+        sudo mode. A build's token (`KIPP_TOKEN`) never may, whatever its
+        `permissions:`. The body is `{"name": "<the new name>"}` and the change
+        needs `If-Match` with the job's ETag, as a replace does.
+
+        Everything kept under the old name moves to the new one in one
+        transaction: the builds with their numbers, stages, test results,
+        metrics and artifacts, the activity, the build counter (the next build
+        takes the next number), the versions (the rename is a new version, how
+        `rename`, whose YAML says the new name), the permissions granted on the
+        job, the `job:` scopes of secrets, the job's webhook secret, and the
+        logs, artifacts and workspaces in the data directory. An owner job's
+        repos and a multibranch job's children move with it, each keeping its
+        builds. Links and webhook deliveries by an old name lead to the new
+        one; `notes` says what cannot follow, such as the commit statuses
+        GitHub already holds under the old context.
+
+        Refused: a new name that is a job, or under which builds, versions,
+        metrics or children are still kept, is 409; a build of the job or of
+        one of its repos or children that is queued or running is 409, naming
+        it (nothing is cancelled); a child of a multibranch job, or a repo of an
+        owner job, is 409 (rename the job that makes it). On a server started
+        with `--job-edits off` it is 409 `edits_off`; with `--job-edits files`
+        the job file is renamed too, and a file changed on disk since kipp read
+        it is 409 `files_changed`. In store mode a job file of the old name
+        stays, with a deletion kept over it. The new set is checked as `kipp
+        check` checks a directory: 422 `job_refused` lists every error. One row
+        of the audit.
+      operationId: renameJob
+      parameters:
+        - $ref: "#/components/parameters/JobName"
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              additionalProperties: false
+              properties:
+                name:
+                  description: The job's new name.
+                  type: string
+              required:
+                - name
+              type: object
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobRenamed"
+          description: The job as it now serves, under its new name.
+          headers:
+            ETag:
+              description: The job's decoded hash, in quotes.
+              schema:
+                type: string
+            Location:
+              description: The job's definition under its new name.
+              schema:
+                type: string
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
+        "422":
+          $ref: "#/components/responses/JobRefused"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "500":
+          $ref: "#/components/responses/InternalError"
+      security:
+        - bearerToken: []
+        - csrfToken: []
+          sessionCookie: []
+      summary: Rename a job, keeping its history
+      tags:
+        - jobs
+      x-kipp-package: api
   /jobs/{name}/scan:
     post:
       description: Needs the `build` permission on the job.
@@ -3937,6 +4027,56 @@ components:
         - items
         - next_cursor
       type: object
+    JobRenamed:
+      additionalProperties: false
+      description: |
+        A renamed job as it now serves, with the name it had, every job that
+        moved (the job, and the repos and children of an owner or multibranch
+        job), and what could not follow it.
+      properties:
+        conflict:
+          type: boolean
+        etag:
+          description: The job's decoded hash, in quotes, as the `ETag` header has it.
+          type: string
+        from:
+          description: The name the job had.
+          type: string
+        moved:
+          description: Every job moved, old name to new, in the order of the old names.
+          items:
+            additionalProperties: false
+            properties:
+              from:
+                type: string
+              to:
+                type: string
+            required:
+              - from
+              - to
+            type: object
+          type: array
+        name:
+          type: string
+        notes:
+          description: What does not follow the rename, one sentence each.
+          items:
+            type: string
+          type: array
+        source:
+          $ref: "#/components/schemas/JobSource"
+        yaml:
+          type: string
+      required:
+        - name
+        - yaml
+        - etag
+        - source
+        - conflict
+        - from
+        - moved
+        - notes
+      type: object
     JobReplace:
       additionalProperties: false
       description: A job's new YAML; its `name:` must be the job's in the path.
@@ -3993,7 +4133,8 @@ components:
           description: |
             Through what it came: the API, the web UI, MCP, `kipp job import`, a
             seed job, a job file a load found changed, a restore of an older
-            version, or the choice of a conflict.
+            version, the choice of a conflict, or a rename (the version the job
+            took its new name with).
           enum:
             - api
             - web
@@ -4003,6 +4144,7 @@ components:
             - files
             - revert
             - resolve
+            - rename
           type: string
         id:
           format: int64
@@ -4042,6 +4184,7 @@ components:
             - files
             - revert
             - resolve
+            - rename
           type: string
         id:
           format: int64

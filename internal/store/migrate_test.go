@@ -16,6 +16,7 @@ var migrationSums = []string{
 	"c19b31b931c409639134253abfc5ad85e4caa43eb08209b14b2387c7e90fb02d",
 	"3d9572da765c55d6a7c5086c34dac8dd5df1256ac091c02c4e329b6789000ab3",
 	"d89d97ac18b49391c29e84c8b37dc19ff080c55975bad666e3a3b40a9d274baa",
+	"5ce85f8b67812da9d5fd8cd5f38e815e2408159c6dfb0ba675c9cb3953fbac64",
 }
 
 func TestMigrationsAreAppendOnly(t *testing.T) {
@@ -313,5 +314,32 @@ func TestTheUpgradeThatGivesRunnersAnIDKeepsEveryRunner(t *testing.T) {
 	}
 	if b := rs[1]; b.Executors != 2 || b.Weight != 3 || b.OS != "linux" || !b.Enabled || b.TokenHash != "hb" || len(b.Labels) != 1 {
 		t.Fatalf("b lost what it had: %+v", b)
+	}
+}
+
+func TestTheUpgradeThatAllowsARenameVersionKeepsEveryVersionAndTheEditsOnThem(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "db.sqlite")
+	withMigrations(t, migrations[:3], func() {
+		s, err := Open(path)
+		must(t, err)
+		for _, q := range []string{
+			`INSERT INTO job_versions (id, job, text, deleted, hash, author, how, created_at) VALUES (7, 'site', 'name: site', 0, 'h7', 'ann', 'web', '2026-01-02T00:00:00.000000000Z')`,
+			`INSERT INTO job_edits (job, version_id, base) VALUES ('site', 7, 'b')`,
+		} {
+			_, err = s.db.ExecContext(ctx, q)
+			must(t, err)
+		}
+		must(t, s.Close())
+	})
+	s, err := Open(path)
+	must(t, err)
+	defer func() { must(t, s.Close()) }()
+	edits, err := s.JobEdits(ctx)
+	must(t, err)
+	if e := edits["site"]; e.Version == nil || e.Version.ID != 7 || e.Version.Author != "ann" || e.Version.How != HowWeb || e.Base != "b" {
+		t.Fatalf("the edit lost its version: %+v", edits)
+	}
+	if err := s.ApplyJobChanges(ctx, JobChanges{Versions: []*JobVersion{{Job: "site", Text: "name: site", Hash: "h8", Author: "ann", How: HowRename, At: time.Now()}}}); err != nil {
+		t.Fatalf("a rename version is refused: %v", err)
 	}
 }

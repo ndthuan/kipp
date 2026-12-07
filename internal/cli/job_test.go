@@ -286,3 +286,30 @@ func TestServeRefusesAJobPolicyTimeoutThatIsNotATimeToCome(t *testing.T) {
 	eq(t, "exit", code, 2)
 	contains(t, errOut, "--job-policy-timeout is a time to come")
 }
+
+func TestJobMvRenamesTheJobAndRefusesANameInUse(t *testing.T) {
+	s := start(t, map[string]string{"hello.yml": helloJob})
+	hooked := "name: site\ntriggers: {webhook: {repo: example/site}}\nstages:\n  s: {run: 'echo site'}\n"
+	code, _, errOut := s.kipp("job", "put", "site", "-f", writeTemp(t, hooked))
+	eq(t, "create: "+errOut, code, 0)
+	code, _, errOut = s.kipp("job", "mv", "site", "hello")
+	eq(t, "a name in use", code, 1)
+	contains(t, errOut, "kipp job mv:")
+	code, out, errOut := s.kipp("job", "mv", "site", "web")
+	eq(t, "mv: "+errOut, code, 0)
+	contains(t, out, "job site renamed web (store)")
+	contains(t, out, "note: Deliveries to the webhook URL of site are taken as web")
+	code, out, _ = s.kipp("job", "get", "web")
+	eq(t, "get", code, 0)
+	contains(t, out, "name: web")
+	code, out, _ = s.kipp("job", "history", "web")
+	eq(t, "history", code, 0)
+	contains(t, out, "rename")
+}
+
+func writeTemp(t *testing.T, text string) string {
+	t.Helper()
+	file := filepath.Join(t.TempDir(), "job.yml")
+	write(t, file, text, 0o600)
+	return file
+}

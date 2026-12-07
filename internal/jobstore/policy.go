@@ -23,6 +23,7 @@ const (
 	ChangeDelete  = "delete"
 	ChangeRestore = "restore"
 	ChangeResolve = "resolve"
+	ChangeRename  = "rename"
 	ChangeCheck   = "check"
 )
 

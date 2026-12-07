@@ -65,6 +65,7 @@ var sudoActions = map[string]sudoAction{
 	disableRoute:                                  {"disable a job", jobPage},
 	enableRoute:                                   {"enable a job", jobPage},
 	"POST /jobs/{name}/delete":                    {"delete a job", samePath},
+	renameRoute:                                   {"rename a job", samePath},
 	"POST /jobs/{name}/history/{id}/restore":      {"restore a version of a job", historyOf},
 	"POST /jobs/{name}/resolve":                   {"settle a job's conflict", jobPage},
 }
@@ -372,6 +373,7 @@ var notices = map[string]string{
 	"job-disabled":      "The job is disabled: its triggers are ignored and nobody can build it until it is enabled.",
 	"job-enabled":       "The job is enabled: its triggers count again and it can be built.",
 	"job-deleted":       "The job is deleted. Its versions stay here, to restore it.",
+	"job-renamed":       "The job is renamed, with its builds, logs, artifacts, metrics and versions; links by its old name lead here. Commit statuses GitHub already holds stay under the old name, and a webhook set by hand is best pointed at the new name's URL.",
 	"job-restored":      "The version is restored, as a new version of the job.",
 	"kept-file":         "The edit is retired: the job file serves.",
 	"kept-edit":         "The edit is kept over the job file as it is now, and serves.",
@@ -508,11 +510,14 @@ type confirmData struct {
 	Back      string
 	BackLabel string
 	Check     *checkBox
+	Input     *textInput
 	Hidden    []hiddenField
 	oneTime   bool
 }
 
 type checkBox struct{ Name, Label string }
+
+type textInput struct{ Name, Label, Help string }
 
 type hiddenField struct{ Name, Value string }
 

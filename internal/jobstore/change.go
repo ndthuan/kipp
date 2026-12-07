@@ -66,6 +66,7 @@ func (j *Jobs) Delete(ctx context.Context, name, ifMatch string, who Who) (*stor
 
 // Restore makes the text of the job's version id its new version: a change
 // of a job that serves, which needs ifMatch, or the job back once deleted.
+// A version made before the job was renamed is restored under its name.
 func (j *Jobs) Restore(ctx context.Context, name string, id int64, ifMatch, author string) (*store.JobVersion, error) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
@@ -87,7 +88,18 @@ func (j *Jobs) Restore(ctx context.Context, name string, id int64, ifMatch, auth
 	if err != nil {
 		return nil, err
 	}
-	return j.commit(ctx, ChangeRestore, name, []byte(v.Text), Who{Author: author, How: store.HowRevert}, "restored")
+	text, err := underName([]byte(v.Text), name)
+	if err != nil {
+		return nil, err
+	}
+	return j.commit(ctx, ChangeRestore, name, text, Who{Author: author, How: store.HowRevert}, "restored")
+}
+
+func underName(text []byte, name string) ([]byte, error) {
+	if was, err := config.NameOf(text); err != nil || was == name {
+		return text, nil
+	}
+	return config.WithName(text, name)
 }
 
 // Resolve settles the edit of name that waits: KeepFile retires it,

@@ -16,7 +16,7 @@ properties:
     type: string
   how:
     type: string
-    enum: [api, web, mcp, import, seed, files, revert, resolve]
+    enum: [api, web, mcp, import, seed, files, revert, resolve, rename]
   at:
     $ref: Timestamp.yaml
   yaml:

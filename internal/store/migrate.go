@@ -177,6 +177,19 @@ CREATE TABLE oidc_pending_links (
   created_at TEXT NOT NULL,
   PRIMARY KEY (provider, email));
 CREATE INDEX oidc_pending_links_user ON oidc_pending_links(user_id);
+`, `
+CREATE TABLE job_versions_new (
+  id INTEGER PRIMARY KEY, job TEXT NOT NULL, text TEXT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0,
+  hash TEXT NOT NULL, author TEXT NOT NULL,
+  how TEXT NOT NULL CHECK (how IN ('api','web','mcp','import','seed','files','revert','resolve','rename')),
+  created_at TEXT NOT NULL);
+INSERT INTO job_versions_new (id, job, text, deleted, hash, author, how, created_at)
+  SELECT id, job, text, deleted, hash, author, how, created_at FROM job_versions;
+DROP TABLE job_versions;
+ALTER TABLE job_versions_new RENAME TO job_versions;
+CREATE INDEX job_versions_job ON job_versions(job, id);
+CREATE TABLE job_renames (old TEXT PRIMARY KEY, new TEXT NOT NULL, at TEXT NOT NULL);
+CREATE INDEX job_renames_new ON job_renames(new);
 `}
 
 // Upgrade is what Open did to the schema of the database it opened.

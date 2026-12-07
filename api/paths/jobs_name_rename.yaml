@@ -1,0 +1,87 @@
+post:
+  operationId: renameJob
+  tags: [jobs]
+  summary: Rename a job, keeping its history
+  description: |
+    For an admin: an admin's API token, or an admin's browser session in
+    sudo mode. A build's token (`KIPP_TOKEN`) never may, whatever its
+    `permissions:`. The body is `{"name": "<the new name>"}` and the change
+    needs `If-Match` with the job's ETag, as a replace does.
+
+    Everything kept under the old name moves to the new one in one
+    transaction: the builds with their numbers, stages, test results,
+    metrics and artifacts, the activity, the build counter (the next build
+    takes the next number), the versions (the rename is a new version, how
+    `rename`, whose YAML says the new name), the permissions granted on the
+    job, the `job:` scopes of secrets, the job's webhook secret, and the
+    logs, artifacts and workspaces in the data directory. An owner job's
+    repos and a multibranch job's children move with it, each keeping its
+    builds. Links and webhook deliveries by an old name lead to the new
+    one; `notes` says what cannot follow, such as the commit statuses
+    GitHub already holds under the old context.
+
+    Refused: a new name that is a job, or under which builds, versions,
+    metrics or children are still kept, is 409; a build of the job or of
+    one of its repos or children that is queued or running is 409, naming
+    it (nothing is cancelled); a child of a multibranch job, or a repo of an
+    owner job, is 409 (rename the job that makes it). On a server started
+    with `--job-edits off` it is 409 `edits_off`; with `--job-edits files`
+    the job file is renamed too, and a file changed on disk since kipp read
+    it is 409 `files_changed`. In store mode a job file of the old name
+    stays, with a deletion kept over it. The new set is checked as `kipp
+    check` checks a directory: 422 `job_refused` lists every error. One row
+    of the audit.
+  x-kipp-package: api
+  security:
+    - bearerToken: []
+    - sessionCookie: []
+      csrfToken: []
+  parameters:
+    - $ref: ../parameters/JobName.yaml
+    - $ref: ../parameters/IfMatch.yaml
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          type: object
+          additionalProperties: false
+          required: [name]
+          properties:
+            name:
+              type: string
+              description: The job's new name.
+  responses:
+    "200":
+      description: The job as it now serves, under its new name.
+      headers:
+        ETag:
+          description: The job's decoded hash, in quotes.
+          schema:
+            type: string
+        Location:
+          description: The job's definition under its new name.
+          schema:
+            type: string
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/JobRenamed.yaml
+    "400":
+      $ref: ../responses/BadRequest.yaml
+    "401":
+      $ref: ../responses/Unauthorized.yaml
+    "403":
+      $ref: ../responses/Forbidden.yaml
+    "404":
+      $ref: ../responses/NotFound.yaml
+    "409":
+      $ref: ../responses/Conflict.yaml
+    "412":
+      $ref: ../responses/PreconditionFailed.yaml
+    "422":
+      $ref: ../responses/JobRefused.yaml
+    "428":
+      $ref: ../responses/PreconditionRequired.yaml
+    "500":
+      $ref: ../responses/InternalError.yaml

@@ -953,7 +953,7 @@ A site may have rules kipp cannot know (every deploy job names a build
 job, no job runs on this host). `kipp serve --job-policy <program>` makes
 kipp ask a program before it keeps a change:
 
-- When: on every create, change, delete, restore and keep-the-edit
+- When: on every create, change, delete, rename, restore and keep-the-edit
   resolve through the API, the web UI, MCP and `kipp job`, after the
   whole set passed the check above and before anything is written or
   recorded. The program runs while kipp holds the lock of job changes, so
@@ -963,7 +963,8 @@ kipp ask a program before it keeps a change:
   set has one) and runs `<program> <dir>`, then removes the directory.
   The environment is the server's as `--pass-env` filters it, plus
   `KIPP_POLICY_JOB` (the job changed), `KIPP_POLICY_CHANGE` (`create`,
-  `replace`, `delete`, `restore` or `resolve`) and `KIPP_POLICY_AUTHOR`
+  `replace`, `delete`, `rename`, `restore` or `resolve`; for a rename the
+  job is the new name) and `KIPP_POLICY_AUTHOR`
   (who made it).
 - Exit 0 accepts. Any other exit, a program that cannot start, and the
   timeout (`--job-policy-timeout`, 60 seconds) refuse: the policy fails
@@ -983,8 +984,50 @@ Every change is a version, kept forever: the YAML as it was given,
 comments and all, its decoded hash (the job as kipp reads it, so that a
 comment or a reformat is the same job), who made it (a user, `kipp` for a
 job file a reload found changed, `cli`) and through what (`api`, `web`,
-`mcp`, `import`, `seed`, `files`, `revert`, `resolve`). A restore makes an
-older version's YAML the newest; it rewrites nothing.
+`mcp`, `import`, `seed`, `files`, `revert`, `resolve`, `rename`). A restore
+makes an older version's YAML the newest; it rewrites nothing but the
+name, when the version was made before the job was renamed.
+
+### Renaming a job
+
+`kipp job mv <name> <new name>`, `POST /api/v1/jobs/<name>/rename` and
+Rename on the job's edit page (an admin, in sudo mode) give a job a new
+name and keep its history. In one transaction, everything kept under the
+old name moves to the new one:
+
+- the builds, with their numbers, stages, test results, metrics, kept
+  artifacts and guards; the next build takes the next number;
+- the activity, with a line `renamed from <old>`, and the build counter;
+- the versions: the rename is a new version, how `rename`, whose YAML
+  says the new name, and the history before it stays the job's;
+- the permissions granted on the job, the `job:` scopes of secrets, and
+  the job's webhook secret (`GITHUB_WEBHOOK_<NAME>`), sealed again under
+  its new name;
+- a metric store named after the job (one a file names in
+  `metrics.store` keeps its name);
+- in the data directory, the job's logs, artifacts and workspaces.
+
+An owner job's repos and a multibranch job's children move with it, each
+keeping its builds: renaming the owner job `acme` to `corp` makes
+`acme.site.main` `corp.site.main`. A repo of an owner job and a child of
+a multibranch job are not renamed on their own.
+
+In `files` mode the job file is renamed; in `store` mode a job file of
+the old name stays, with a deletion kept over it. The new set is checked
+and the job policy runs, as for any change. Entries of `_vars.yml` under
+the old name are not changed.
+
+A rename is refused when the new name is a job, when builds, versions,
+metrics or children are still kept under it (remove them first), and
+when a build of the job, or of one of its repos or children, is queued or
+running: the refusal names it, and nothing is cancelled.
+
+The page and the links by an old name (`/jobs/<old>`, `/jobs/<old>/<n>`)
+lead to the new name, and a GitHub webhook delivery to the old name's URL
+builds the renamed job; an owner job moves the webhooks it manages to the
+new URL at its next scan. What cannot follow: new builds report their
+commit statuses as `kipp/<new>`, and the statuses GitHub already holds
+stay under `kipp/<old>`. The rename says so.
 
 ### When a file and an edit meet
 

@@ -1,0 +1,39 @@
+type: object
+additionalProperties: false
+description: |
+  A renamed job as it now serves, with the name it had, every job that
+  moved (the job, and the repos and children of an owner or multibranch
+  job), and what could not follow it.
+required: [name, yaml, etag, source, conflict, from, moved, notes]
+properties:
+  name:
+    type: string
+  yaml:
+    type: string
+  etag:
+    type: string
+    description: The job's decoded hash, in quotes, as the `ETag` header has it.
+  source:
+    $ref: JobSource.yaml
+  conflict:
+    type: boolean
+  from:
+    type: string
+    description: The name the job had.
+  moved:
+    type: array
+    description: Every job moved, old name to new, in the order of the old names.
+    items:
+      type: object
+      additionalProperties: false
+      required: [from, to]
+      properties:
+        from:
+          type: string
+        to:
+          type: string
+  notes:
+    type: array
+    description: What does not follow the rename, one sentence each.
+    items:
+      type: string

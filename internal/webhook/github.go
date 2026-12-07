@@ -67,6 +67,7 @@ type Options struct {
 	ReadTimeout time.Duration
 	Index       *index.Index
 	Rescan      func(job string) error
+	Renamed     func(ctx context.Context, name string) (string, error)
 }
 
 const (
@@ -166,7 +167,7 @@ type hook struct {
 
 func (h *hook) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	name := r.PathValue("job")
+	name := h.current(r.Context(), r.PathValue("job"))
 	body, sig, ok := h.read(w, r, name)
 	if !ok {
 		return
@@ -181,6 +182,20 @@ func (h *hook) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.settle(w, r, p)
+}
+
+func (h *hook) current(ctx context.Context, name string) string {
+	if h.o.Renamed == nil {
+		return name
+	}
+	to, err := h.o.Renamed(ctx, name)
+	if err != nil {
+		slog.Error("webhook: reading the renames", "job", name, "err", err)
+	}
+	if to == "" || h.d.Snapshot().Jobs[name] != nil {
+		return name
+	}
+	return to
 }
 
 func (h *hook) handleJob(w http.ResponseWriter, r *http.Request, name, event string, body []byte) {

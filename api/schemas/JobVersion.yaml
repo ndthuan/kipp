@@ -20,10 +20,11 @@ properties:
     description: The user who made it, `kipp` for what a load found on disk, `cli` for an offline import.
   how:
     type: string
-    enum: [api, web, mcp, import, seed, files, revert, resolve]
+    enum: [api, web, mcp, import, seed, files, revert, resolve, rename]
     description: |
       Through what it came: the API, the web UI, MCP, `kipp job import`, a
       seed job, a job file a load found changed, a restore of an older
-      version, or the choice of a conflict.
+      version, the choice of a conflict, or a rename (the version the job
+      took its new name with).
   at:
     $ref: Timestamp.yaml

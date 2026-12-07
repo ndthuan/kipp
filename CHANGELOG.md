@@ -145,8 +145,22 @@ Added:
   holds it; `GET /api/v1/queue` gives a running build's
   `waiting_stage_locks`, and a job's detail its `stage_locks` and
   `locked_stages`. See docs/jobs.md.
+- `kipp job mv <name> <new name>`, `POST /api/v1/jobs/<name>/rename` and
+  Rename on a job's edit page rename a job and keep its history: builds
+  with their numbers, logs, artifacts, test results, metrics, the build
+  counter, versions, permissions, secret scopes and the webhook secret
+  move in one transaction, and so do an owner or multibranch job's repos
+  and children. Links and webhook deliveries by the old name lead to the
+  new one. A name in use, or a queued or running build, refuses it. A job
+  version's `how` may be `rename`, and a job policy is told
+  `KIPP_POLICY_CHANGE=rename`. The schema gains a migration. See
+  docs/jobs.md.
 
 Changed:
+
+- A build that is not a release carries 7 hex digits of its commit,
+  `latest-r<N>-<commit>`, as `git log --oneline` shows it; it carried 12.
+  A name with 12 is still accepted.
 
 - A stage's `ran_on` in a build of the API, and the On column of the
   build's page, is empty for whoever is not an admin, as the queue already

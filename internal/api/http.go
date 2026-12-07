@@ -61,6 +61,7 @@ func (a *API) Routes() []Route {
 		row("GET", "/jobs/{name}/versions", user(a.jobVersions)),
 		row("GET", "/jobs/{name}/versions/{id}", user(a.jobVersion)),
 		row("POST", "/jobs/{name}/versions/{id}/restore", user(a.restoreJob)),
+		row("POST", "/jobs/{name}/rename", user(a.renameJob)),
 		row("GET", "/admin/job-conflicts", user(a.jobConflicts)),
 		row("POST", "/admin/job-conflicts/{name}/resolve", user(a.resolveJob)),
 		row("GET", "/jobs/{name}/builds", user(a.builds)),
