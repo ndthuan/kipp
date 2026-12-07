@@ -46,8 +46,8 @@ not on loopback is not held to this, and the token is checked either way.
 A caller authenticates with `Authorization: Bearer kipp_...`, an
 [API token](accounts.md#tokens), checked by the same code as the API's
 (its last use is recorded the same way). Sessions and cookies are not read
-at all. A missing, unknown, revoked or expired token is `401` with
-`WWW-Authenticate: Bearer`.
+at all. A missing token is `401` with `WWW-Authenticate: Bearer`; an unknown,
+revoked or expired one is `401` with `Bearer error="invalid_token"`.
 
 A token acts as its user, so what the tools show and do is what that
 user's [grants](accounts.md#users-and-grants) allow:
