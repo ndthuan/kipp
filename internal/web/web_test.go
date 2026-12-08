@@ -2089,8 +2089,8 @@ func TestTheQueuePageSaysWhatRunsAndWhyTheRestWaits(t *testing.T) {
 		`<a class="link" href="/jobs/hold/1">hold #1</a>`,
 		`<span class="status running">running</span> <span class="sub stages">stage: s</span>`,
 		`<span class="tl">running </span><time class="elapsed" datetime="`,
-		`<span class="tl">queued </span><time class="elapsed" datetime="`,
-		`<span class="status queued">queued</span> <span class="sub">waiting for lock <code>k</code>, held by <a class="link" href="/jobs/hold/1">hold #1</a></span>`,
+		`<span class="status queued">queued</span> <span class="sub">waiting for lock <code>k</code>, held by <a class="link" href="/jobs/hold/1">hold #1</a></span><br><span class="sub">waited <time class="elapsed" datetime="`,
+		`<td class="lead" data-label="For"></td>`,
 		`href="/jobs/wait/1/cancel?next=`, `href="/jobs/hold/1/cancel?next=`,
 		`<script src="/static/queue.js?v=`)
 	contains(t, page, `id="queue-badge"`,

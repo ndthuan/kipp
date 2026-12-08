@@ -250,8 +250,8 @@ func TestTheQueueShowsABuildWhoseEveryStageWaitsToBePlacedWithTheBuildsThatWait(
 	contains(t, body,
 		`<h2>Now <span class="sub">2 running &middot; 2 waiting</span> <span class="sub">built-in 2/8</span></h2>`,
 		`<span class="status queued">waiting</span><br><span class="sub">s: waiting for runner (label mac)</span>`,
-		`<span class="tl">queued </span><time class="elapsed" datetime="`+r[1].Build.QueuedAt.UTC().Format(time.RFC3339)+`"`)
-	lacks(t, body, `<span class="tl">started </span>`)
+		`<br><span class="sub">waited <time class="elapsed" datetime="`+r[1].Build.QueuedAt.UTC().Format(time.RFC3339)+`"`)
+	lacks(t, body, `<span class="tl">started </span>`, `<span class="tl">queued </span>`)
 	if n := nowOf(&api.QueueView{Running: r, Queued: []api.QueuedView{queued}}); len(n.Running) != 2 || n.Waiting() != 2 {
 		t.Fatalf("badge counts %d running and %d waiting, want 2 and 2", len(n.Running), n.Waiting())
 	}
@@ -272,7 +272,7 @@ func TestTheQueueShowsABuildWhoseEveryStageWaitsToBePlacedWithTheBuildsThatWait(
 	lacks(t, body, "running</span>")
 }
 
-func TestTheQueueTimesARunningBuildFromItsFirstPlacedStageAndOneThatPlacedNoneFromItsQueueing(t *testing.T) {
+func TestTheQueueTimesABuildOnlyFromItsStartAndShowsTheWaitOnItsOwnClock(t *testing.T) {
 	e := site(t)
 	r := runningBuilds(2)
 	queued, started := time.Now().Add(-time.Hour), time.Now().Add(-time.Minute)
@@ -281,7 +281,9 @@ func TestTheQueueTimesARunningBuildFromItsFirstPlacedStageAndOneThatPlacedNoneFr
 	body := renderQueue(t, e, &api.QueueView{Running: r})
 	contains(t, body,
 		`<span class="tl">running </span><time class="elapsed" datetime="`+started.UTC().Format(time.RFC3339)+`"`,
-		`<span class="tl">queued </span><time class="elapsed" datetime="`+queued.UTC().Format(time.RFC3339)+`"`)
+		`<br><span class="sub">waited <time class="elapsed" datetime="`+queued.UTC().Format(time.RFC3339)+`"`,
+		`<td class="lead" data-label="For"></td>`)
+	lacks(t, body, `<span class="tl">queued </span>`)
 }
 
 func TestTheQueueSaysWhereAStageRunsAndWhatItWaitsForInFewWords(t *testing.T) {
