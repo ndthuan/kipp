@@ -34,10 +34,13 @@ email.
 - One change per pull request, with a test that failed before it.
 - Coverage does not fall: CI fails a pull request whose total coverage is
   more than 0.1 points below `main`'s, and lists what moved per package.
-- CI is the check: the pull request merges only when it is green, and there
-  is no required local pre-push run. CI runs its Go part on Linux and
+- CI is the check: a pull request is accepted only when it is green, and
+  there is no required local pre-push run. CI runs its Go part on Linux and
   macOS and the page scripts' tests once on Linux, at the same time, and
   smoke-runs the archives and the container image built from it.
+- An accepted pull request is applied to `main` by a maintainer, who then
+  closes it with a comment naming the commit that carries it; that commit
+  credits you with a `Co-authored-by` line.
 - A change to a public surface (HTTP, the command line, the job file, the
   log lines deploy scripts read, the database) says so, and adds a line
   to `## Unreleased` in `CHANGELOG.md`.
