@@ -177,3 +177,29 @@ func TestTheFakeProviderRotatesItsKeyAndSignsWithAStrangerWhenAsked(t *testing.T
 		t.Fatal("a stranger's signature checked out against the JWKS")
 	}
 }
+
+func TestTheFakeProviderSendsTheBrowserBackOnlyToTheTestsHost(t *testing.T) {
+	p := New(t, clientID, clientSecret)
+	p.SignIn(map[string]any{"sub": "sub-ann"})
+	for _, uri := range []string{
+		"https://elsewhere.example.com/login/oidc/some-id/callback",
+		"http://ci.example.com/login/oidc/some-id/callback",
+		"//elsewhere.example.com/callback",
+		"/login/oidc/some-id/callback",
+	} {
+		q := goodAuthorize()
+		q.Set("redirect_uri", uri)
+		res, err := noRedirects.Get(p.Issuer + "/authorize?" + q.Encode())
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = res.Body.Close()
+		if res.StatusCode != http.StatusBadRequest || res.Header.Get("Location") != "" {
+			t.Fatalf("%s: %d to %q", uri, res.StatusCode, res.Header.Get("Location"))
+		}
+	}
+	back := authorize(t, p, goodAuthorize())
+	if back.Get("code") == "" {
+		t.Fatalf("the test's own redirect URI: %v", back)
+	}
+}
