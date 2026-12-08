@@ -25,6 +25,11 @@ import (
 	jose "github.com/go-jose/go-jose/v4"
 )
 
+// RedirectHost is the one host the provider sends a browser back to, over
+// https, as a real provider sends it back only to a registered redirect URI:
+// the made-up host every test names in its redirect_uri.
+const RedirectHost = "ci.example.com"
+
 // Provider is the fake provider. Its issuer is its server's URL, and
 // TokenCalls counts the calls to its token endpoint, good or not.
 type Provider struct {
@@ -140,6 +145,10 @@ func (p *Provider) authorize(w http.ResponseWriter, r *http.Request) {
 	redirect, err := url.Parse(q.Get("redirect_uri"))
 	if err != nil || q.Get("client_id") != p.ClientID || q.Get("response_type") != "code" || q.Get("code_challenge_method") != "S256" {
 		http.Error(w, "bad authorize request", http.StatusBadRequest)
+		return
+	}
+	if redirect.Hostname() != RedirectHost || redirect.Scheme != "https" {
+		http.Error(w, "redirect_uri is not registered", http.StatusBadRequest)
 		return
 	}
 	back := redirect.Query()
