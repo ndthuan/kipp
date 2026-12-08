@@ -10,7 +10,7 @@ export GOTOOLCHAIN ?= go$(shell sed -n 's/^go //p' go.mod)+auto
 help:   ## list the targets
 	@grep -E '^[a-z]+:.*## ' $(MAKEFILE_LIST) | sed -E 's/^([a-z]+):.*## (.*)/\1\t\2/' | awk -F '\t' '{ printf "  %-12s %s\n", $$1, $$2 }'
 
-quality: gogate js   ## the gate: gogate and js, run before proposing a change
+quality: gogate js   ## the gate CI runs: gogate and js
 
 gogate: fmt lint vuln actions test docker check   ## the gate without the page scripts
 
