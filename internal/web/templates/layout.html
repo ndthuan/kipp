@@ -90,20 +90,20 @@
 <tbody>
 {{range .Running}}<tr>
 <td class="lead" data-label="Build"><a class="link" href="{{buildPath .Build}}">{{.Build.Job}} #{{.Build.Number}}</a></td>
-<td class="lead" data-label="Status"><span class="status running">running</span>{{with localStages .}} <span class="sub stages">{{if gt (len .) 1}}stages{{else}}stage{{end}}: {{join .}}</span>{{end}}{{range placeLines .}}<br><span class="sub">{{.}}</span>{{end}}</td>
-<td class="lead" data-label="For">{{if .Build.StartedAt}}{{template "since" (elapsed .Build.StartedAt "running")}}{{else}}{{template "since" (elapsed .Build.QueuedAt "queued")}}{{end}}</td>
+<td class="lead" data-label="Status"><span class="status running">running</span>{{with localStages .}} <span class="sub stages">{{if gt (len .) 1}}stages{{else}}stage{{end}}: {{join .}}</span>{{end}}{{range placeLines .}}<br><span class="sub">{{.}}</span>{{end}}{{if not .Build.StartedAt}}{{template "waited" .Build}}{{end}}</td>
+<td class="lead" data-label="For">{{with .Build.StartedAt}}{{template "since" (elapsed . "running")}}{{end}}</td>
 <td class="lead" data-label="Cancel">{{if .CanCancel}}{{template "queue-cancel" (cancelOf .Build $.Next)}}{{end}}</td>
 </tr>
 {{end}}{{range .Placing}}<tr class="wait">
 <td class="lead" data-label="Build"><a class="link" href="{{buildPath .Build}}">{{.Build.Job}} #{{.Build.Number}}</a></td>
-<td class="lead" data-label="Status"><span class="status queued">waiting</span>{{range placeLines .}}<br><span class="sub">{{.}}</span>{{end}}</td>
-<td class="lead" data-label="For">{{template "since" (elapsed .Build.QueuedAt "queued")}}</td>
+<td class="lead" data-label="Status"><span class="status queued">waiting</span>{{range placeLines .}}<br><span class="sub">{{.}}</span>{{end}}{{template "waited" .Build}}</td>
+<td class="lead" data-label="For"></td>
 <td class="lead" data-label="Cancel">{{if .CanCancel}}{{template "queue-cancel" (cancelOf .Build $.Next)}}{{end}}</td>
 </tr>
 {{end}}{{range .Queued}}<tr class="wait">
 <td class="lead" data-label="Build"><a class="link" href="{{buildPath .Build}}">{{.Build.Job}} #{{.Build.Number}}</a></td>
-<td class="lead" data-label="Status"><span class="status queued">queued</span> <span class="sub">{{template "waiting" .}}</span></td>
-<td class="lead" data-label="For">{{template "since" (elapsed .Build.QueuedAt "queued")}}</td>
+<td class="lead" data-label="Status"><span class="status queued">queued</span> <span class="sub">{{template "waiting" .}}</span>{{template "waited" .Build}}</td>
+<td class="lead" data-label="For"></td>
 <td class="lead" data-label="Cancel">{{if .CanCancel}}{{template "queue-cancel" (cancelOf .Build $.Next)}}{{end}}</td>
 </tr>
 {{end}}</tbody>
@@ -129,6 +129,7 @@
 </div>
 </div>{{end}}
 {{define "since"}}{{with .}}{{with .Word}}<span class="tl">{{.}} </span>{{end}}<time class="{{.Kind}}" datetime="{{.At}}" title="{{.Title}}"{{if eq .Kind "past"}} data-ago{{end}}>{{.Text}}</time>{{end}}{{end}}
+{{define "waited"}}{{with elapsed .QueuedAt ""}}<br><span class="sub">waited <time class="{{.Kind}}" datetime="{{.At}}" title="{{.Title}}">{{.Text}}</time></span>{{end}}{{end}}
 {{define "dag"}}{{with .}}<svg class="dag" viewBox="0 0 {{.Width}} {{.Height}}" width="{{.Width}}" height="{{.Height}}" role="img" aria-label="Stages and what each one needs">{{range .Lines}}<line x1="{{.X1}}" y1="{{.Y1}}" x2="{{.X2}}" y2="{{.Y2}}"/>{{end}}{{range .Nodes}}<g class="stage {{.Status}}" data-stage="{{.Name}}"><title>{{.Name}}: {{.Status}}</title><rect x="{{.X}}" y="{{.Y}}" width="{{.W}}" height="{{.H}}" rx="8"/><text x="{{.TextX}}" y="{{.TextY}}">{{.Label}}</text></g>{{end}}</svg>{{end}}{{end}}
 {{define "loads"}}{{with .}} <span class="sub">{{range $i, $l := .}}{{if $i}} &middot; {{end}}{{loadText $l}}{{end}}</span>{{end}}{{end}}
 {{define "queue-cancel"}}<a class="action action-small cancel" href="{{buildPath .Build}}/cancel?next={{.Next}}" aria-label="Cancel {{.Build.Job}} #{{.Build.Number}}"><span class="cancel-word">Cancel...</span><svg class="icon cancel-x" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></a>{{end}}
