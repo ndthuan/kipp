@@ -18,7 +18,7 @@ used when they are there.
     make help                   # every target
 
 `bin/kipp serve --data ./data --jobs ./examples/jobs` starts a server on
-`http://127.0.0.1:8085`; the README's Quick start makes its first user.
+`http://127.0.0.1:8085`; the README's [Quick start](README.md#quick-start) makes its first user.
 `scripts/smoke.sh bin bin/kipp` starts a throwaway server and runs a job on
 it, and `scripts/smoke.sh image <ref>` does the same with an image built
 from the Dockerfile.
