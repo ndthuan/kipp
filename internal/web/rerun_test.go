@@ -15,18 +15,28 @@ func TestTheServerPageNamesTheBuildHoldingQuietAndRunsItAgainAfterARestartOnceCo
 	var restarts atomic.Int32
 	e := site(t, func(d *api.Deps) { d.Restart = func() { restarts.Add(1) } })
 	admin := e.login(t, "admin")
-	id := e.build(t, admin, "slow", nil)
-	eventually(t, "the build runs", func() bool {
-		b, err := e.st.Build(t.Context(), id)
-		return err == nil && b.Status == store.Running
-	})
+	running := func(id int64) func() bool {
+		return func() bool {
+			b, err := e.st.Build(t.Context(), id)
+			return err == nil && b.Status == store.Running
+		}
+	}
+	long := e.build(t, admin, "long", nil)
+	eventually(t, "long runs", running(long))
 	res, _ := e.form(t, admin, "/admin/server/quiet", nil)
 	eq(t, "quiet on", res.StatusCode, http.StatusSeeOther)
+	id := e.build(t, admin, "slow", nil)
+	eventually(t, "slow, started while long runs, runs", running(id))
+	e.ahead.Store(int64(dispatch.HoldingAfter))
 	_, page := get(t, admin, e.srv.URL+"/admin/server")
-	contains(t, page, "1 running, 0 waiting")
+	contains(t, page, "2 running, 0 waiting")
 	lacks(t, page, "still runs", `action="/admin/server/quiet/rerun"`)
 
-	e.ahead.Store(int64(dispatch.HoldingAfter))
+	must(t, e.d.Cancel(t.Context(), long, "admin"))
+	eventually(t, "long ended", func() bool {
+		b, err := e.st.Build(t.Context(), long)
+		return err == nil && b.Status.Terminal()
+	})
 	_, page = get(t, admin, e.srv.URL+"/admin/server")
 	contains(t, page, "Only slow #1 still runs; it may be waiting on something quiet holds back.",
 		`action="/admin/server/quiet/rerun"`, `name="build" value="slow#1"`,

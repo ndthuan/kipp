@@ -300,9 +300,9 @@ Server page (`/admin/server`, in the menu under the admin's name):
   restart)**, and the button **Upgrade to vX.Y.Z**.
 
 A safe restart makes the server quiet ([Restarting without losing
-builds](operations.md#restarting-without-losing-builds)), so that no
-build starts, a queued one included, and the triggers are refused, and
-waits until the builds that run have ended (the queued ones stay queued
+builds](operations.md#restarting-without-losing-builds)), so that, once
+the builds that ran before it have ended, no build starts, a queued one
+included, and the triggers are refused, and waits until the builds that run have ended (the queued ones stay queued
 through the restart) (at most 2 hours, then it gives up, turns quiet off again
 and restarts nothing). Only then does it back up the database and the
 secrets' key, and restart. No build is lost. Unticking the box and pressing

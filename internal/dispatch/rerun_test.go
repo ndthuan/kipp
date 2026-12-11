@@ -291,7 +291,7 @@ func TestABuildToRunAgainWhoseJobIsGoneIsForgottenAndSaidOnItsActivity(t *testin
 // The deadlock a safe restart met: a job polls for the build of a pull
 // request, whose webhook arrives while quiet and so is held until quiet
 // ends; quiet waits for the job, which waits for what quiet holds.
-func TestASafeRestartCompletesWhileAJobWaitsForABuildQuietHoldsBack(t *testing.T) {
+func TestASafeRestartCompletesWhileAJobWaitsForABuildQuietWouldHoldBack(t *testing.T) {
 	built := filepath.Join(t.TempDir(), "pr-built")
 	poll := fmt.Sprintf("while [ ! -e %s ]; do sleep 0.02; done", built)
 	files := map[string]string{
@@ -303,23 +303,21 @@ func TestASafeRestartCompletesWhileAJobWaitsForABuildQuietHoldsBack(t *testing.T
 	h := newHarness(t, files)
 	flow := h.trigger(t, "flow")
 	h.untilStage(t, flow.ID, "s", store.StageRunning)
-	st, err := h.d.SetQuiet(ctx, true)
-	if err != nil {
+	if _, err := h.d.SetQuiet(ctx, true); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.d.Trigger(ctx, TriggerRequest{Job: "pr", Kind: "webhook", By: "github"}); !errors.Is(err, ErrQuiet) {
-		t.Fatalf("the pull request's build: %v, want held back by quiet", err)
+	pr, err := h.d.Trigger(ctx, TriggerRequest{Job: "pr", Kind: "webhook", By: "github"})
+	if err != nil {
+		t.Fatalf("without the key the pull request's build: %v, want it taken while the flow from before quiet runs", err)
 	}
-	h.d.now = func() time.Time { return st.Since.Add(HoldingAfter) }
-	st, err = h.d.QuietState(ctx)
-	if err != nil || st.Running != 1 || len(st.Holding) != 1 || st.Holding[0].ID != flow.ID {
-		t.Fatalf("without the key %+v %v: the flow holds quiet, and is named", st, err)
+	if h.wait(t, pr.ID).Status != store.Success || h.wait(t, flow.ID).Status != store.Success {
+		t.Fatal("the flow did not end while quiet")
+	}
+	if st, err := h.d.QuietState(ctx); err != nil || !st.Idle() {
+		t.Fatalf("without the key %+v %v: quiet is idle once the flow has its build", st, err)
 	}
 	if _, err := h.d.SetQuiet(ctx, false); err != nil {
 		t.Fatal(err)
-	}
-	if b, _ := h.d.Trigger(ctx, TriggerRequest{Job: "pr", Kind: "webhook", By: "github"}); b == nil || h.wait(t, b.ID).Status != store.Success || h.wait(t, flow.ID).Status != store.Success {
-		t.Fatal("the flow did not end once quiet was off")
 	}
 	if err := os.Remove(built); err != nil {
 		t.Fatal(err)
@@ -339,7 +337,7 @@ func TestASafeRestartCompletesWhileAJobWaitsForABuildQuietHoldsBack(t *testing.T
 	if len(again) != 1 {
 		t.Fatalf("queued again %+v", again)
 	}
-	pr, err := h2.d.Trigger(ctx, TriggerRequest{Job: "pr", Kind: "webhook", By: "github"})
+	pr, err = h2.d.Trigger(ctx, TriggerRequest{Job: "pr", Kind: "webhook", By: "github"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -348,17 +346,36 @@ func TestASafeRestartCompletesWhileAJobWaitsForABuildQuietHoldsBack(t *testing.T
 	}
 }
 
-func TestTheHintNamesTheBuildsHoldingQuietFromTenMinutesOnAndNotBefore(t *testing.T) {
-	block, open := gated(t)
-	defer open()
-	h := newHarness(t, map[string]string{"flow": "name: flow\nstages:\n  s: {run: '" + block + "'}\n"})
+func startedWhileQuiet(t *testing.T, flowRun string) (*harness, QuietState, *store.Build) {
+	t.Helper()
+	blockLong, openLong := gated(t)
+	h := newHarness(t, map[string]string{
+		"long": "name: long\nstages:\n  s: {run: '" + blockLong + "'}\n",
+		"flow": "name: flow\nstages:\n  s: {run: '" + flowRun + "'}\n",
+	})
 	ctx := context.Background()
-	b := h.trigger(t, "flow")
-	h.untilStage(t, b.ID, "s", store.StageRunning)
+	long := h.trigger(t, "long")
+	h.untilRunning(t, long.ID)
 	st, err := h.d.SetQuiet(ctx, true)
 	if err != nil {
 		t.Fatal(err)
 	}
+	b := h.trigger(t, "flow")
+	h.untilStage(t, b.ID, "s", store.StageRunning)
+	h.d.now = func() time.Time { return st.Since.Add(time.Hour) }
+	if st, _ := h.d.QuietState(ctx); len(st.Holding) != 0 {
+		t.Fatalf("a hint while long, from before quiet, runs: %+v", st.Holding)
+	}
+	openLong()
+	h.wait(t, long.ID)
+	return h, st, b
+}
+
+func TestTheHintNamesTheBuildsHoldingQuietFromTenMinutesOnAndNotBefore(t *testing.T) {
+	block, open := gated(t)
+	defer open()
+	h, st, b := startedWhileQuiet(t, block)
+	ctx := context.Background()
 	since := st.Since
 	h.d.now = func() time.Time { return since.Add(HoldingAfter - time.Nanosecond) }
 	if st, _ := h.d.QuietState(ctx); len(st.Holding) != 0 {
@@ -377,13 +394,9 @@ func TestTheHintNamesTheBuildsHoldingQuietFromTenMinutesOnAndNotBefore(t *testin
 func TestTheHintNamesTheRunningBuildWhileBuildsQuietHoldsAreQueued(t *testing.T) {
 	block, open := gated(t)
 	defer open()
-	h := newHarness(t, map[string]string{"flow": "name: flow\nstages:\n  s: {run: '" + block + "'}\n"})
+	h, st, first := startedWhileQuiet(t, block)
 	ctx := context.Background()
-	first := h.trigger(t, "flow")
-	h.untilStage(t, first.ID, "s", store.StageRunning)
-	h.trigger(t, "flow")
-	st, err := h.d.SetQuiet(ctx, true)
-	if err != nil {
+	if err := h.st.CreateBuild(ctx, &store.Build{Job: "flow", Status: store.Queued, Trigger: "api", StartedBy: "test", ConfigHash: h.d.Snapshot().Hash}); err != nil {
 		t.Fatal(err)
 	}
 	since := st.Since

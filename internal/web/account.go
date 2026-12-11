@@ -353,7 +353,7 @@ var notices = map[string]string{
 	"app-created":       "The App is made. Its key is in a file only kipp's user reads and its webhook secret is set. Install it on the account, then put its line in the job file.",
 	"secret-gone":       "The secret is deleted.",
 	"reloaded":          "The job files are reloaded.",
-	"quiet-on":          "kipp is quiet: no build starts, and the running ones end by themselves.",
+	"quiet-on":          "kipp is quiet: the running builds end by themselves, and once those from before it have, no build starts.",
 	"quiet-off":         "kipp takes builds again.",
 	"restarting":        "kipp is restarting. The builds chosen run again once it is back; reload this page in a moment.",
 	"upgrade-started":   "The upgrade is on its way. This page shows how far it is.",

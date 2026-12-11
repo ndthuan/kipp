@@ -38,7 +38,7 @@ func TestQuietRefusesEveryTriggerAndSaysWhy(t *testing.T) {
 	}
 }
 
-func TestQuietLetsARunningBuildEndAndHoldsAQueuedOneUntilItEnds(t *testing.T) {
+func TestQuietLetsARunningBuildEndAndHoldsTheQueuedOnesOnceItHasEnded(t *testing.T) {
 	block, open := gated(t)
 	h := newHarness(t, map[string]string{"a": "name: a\nstages:\n  s: {run: '" + block + "'}\n"})
 	ctx := context.Background()
@@ -49,25 +49,132 @@ func TestQuietLetsARunningBuildEndAndHoldsAQueuedOneUntilItEnds(t *testing.T) {
 	if err != nil || st.Running != 1 || st.Queued != 1 {
 		t.Fatalf("%+v %v, want 1 running and 1 queued", st, err)
 	}
-	if _, err := h.d.Trigger(ctx, TriggerRequest{Job: "a", Kind: "api", By: "test"}); !errors.Is(err, ErrQuiet) {
-		t.Fatalf("%v", err)
+	third, err := h.d.Trigger(ctx, TriggerRequest{Job: "a", Kind: "api", By: "test"})
+	if err != nil {
+		t.Fatalf("a trigger while a build from before quiet runs: %v", err)
 	}
 	open()
 	if b := h.wait(t, first.ID); b.Status != store.Success {
 		t.Fatalf("#%d ended %v: quiet must not cut a build short", b.Number, b.Status)
 	}
 	h.d.schedule(ctx)
-	if b, _ := h.st.Build(ctx, second.ID); b.Status != store.Queued {
-		t.Fatalf("#%d is %v while quiet, want it held queued", b.Number, b.Status)
+	for _, q := range []*store.Build{second, third} {
+		if b, _ := h.st.Build(ctx, q.ID); b.Status != store.Queued {
+			t.Fatalf("#%d is %v while quiet, want it held queued", b.Number, b.Status)
+		}
 	}
-	if st, _ := h.d.QuietState(ctx); !st.On || st.Running != 0 || st.Queued != 1 {
-		t.Fatalf("%+v, want nothing running and the one held queued", st)
+	if st, _ := h.d.QuietState(ctx); !st.On || st.Running != 0 || st.Queued != 2 {
+		t.Fatalf("%+v, want nothing running and the two held queued", st)
+	}
+	if _, err := h.d.Trigger(ctx, TriggerRequest{Job: "a", Kind: "api", By: "test"}); !errors.Is(err, ErrQuiet) {
+		t.Fatalf("a trigger once nothing from before quiet runs: %v, want ErrQuiet", err)
 	}
 	if _, err := h.d.SetQuiet(ctx, false); err != nil {
 		t.Fatal(err)
 	}
-	if b := h.wait(t, second.ID); b.Status != store.Success {
-		t.Fatalf("#%d ended %v after quiet", b.Number, b.Status)
+	for _, q := range []*store.Build{second, third} {
+		if b := h.wait(t, q.ID); b.Status != store.Success {
+			t.Fatalf("#%d ended %v after quiet", b.Number, b.Status)
+		}
+	}
+}
+
+func TestWhileABuildFromBeforeQuietRunsQueuedBuildsStartAndTriggersAreTaken(t *testing.T) {
+	block, open := gated(t)
+	defer open()
+	h := newHarness(t, map[string]string{
+		"long": "name: long\nstages:\n  s: {run: '" + block + "'}\n",
+		"ci":   "name: ci\nstages:\n  s: {run: 'true'}\n",
+	})
+	ctx := context.Background()
+	long := h.trigger(t, "long")
+	h.untilRunning(t, long.ID)
+	if _, err := h.d.SetQuiet(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range []string{"api", "web", "webhook", "scan", "after", "cron"} {
+		b, err := h.d.Trigger(ctx, TriggerRequest{Job: "ci", Kind: kind, By: "test"})
+		if err != nil {
+			t.Fatalf("a %s trigger while long runs: %v", kind, err)
+		}
+		if b = h.wait(t, b.ID); b.Status != store.Success {
+			t.Fatalf("the %s build ended %v while quiet waits on long", kind, b.Status)
+		}
+	}
+	if !h.d.Quiet() || h.d.HoldsBack() {
+		t.Fatalf("quiet %v, holds back %v: want quiet on, holding nothing back while long runs", h.d.Quiet(), h.d.HoldsBack())
+	}
+}
+
+func TestQuietWaitsForTheBuildsItStartedAndStartsNoMoreOnceThoseFromBeforeItEnd(t *testing.T) {
+	blockLong, openLong := gated(t)
+	blockMid, openMid := gated(t)
+	defer openMid()
+	h := newHarness(t, map[string]string{
+		"long": "name: long\nstages:\n  s: {run: '" + blockLong + "'}\n",
+		"mid":  "name: mid\nstages:\n  s: {run: '" + blockMid + "'}\n",
+		"ci":   "name: ci\nstages:\n  s: {run: 'true'}\n",
+	})
+	ctx := context.Background()
+	long := h.trigger(t, "long")
+	h.untilRunning(t, long.ID)
+	if _, err := h.d.SetQuiet(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	mid := h.trigger(t, "mid")
+	h.untilRunning(t, mid.ID)
+	openLong()
+	if b := h.wait(t, long.ID); b.Status != store.Success {
+		t.Fatalf("long ended %v", b.Status)
+	}
+	if !h.d.HoldsBack() {
+		t.Fatal("quiet holds nothing back once only a build it started runs")
+	}
+	if _, err := h.d.Trigger(ctx, TriggerRequest{Job: "ci", Kind: "api", By: "test"}); !errors.Is(err, ErrQuiet) {
+		t.Fatalf("a trigger once long ended: %v, want ErrQuiet", err)
+	}
+	if st, err := h.d.QuietState(ctx); err != nil || st.Running != 1 || st.Idle() {
+		t.Fatalf("%+v %v: quiet waits for mid, which it started", st, err)
+	}
+	openMid()
+	h.wait(t, mid.ID)
+	if st, err := h.d.QuietState(ctx); err != nil || !st.Idle() {
+		t.Fatalf("%+v %v, want idle", st, err)
+	}
+}
+
+func TestABuildStartedInAnEarlierQuietHoldsTheNextOneOpen(t *testing.T) {
+	blockLong, openLong := gated(t)
+	blockMid, openMid := gated(t)
+	defer openLong()
+	defer openMid()
+	h := newHarness(t, map[string]string{
+		"long": "name: long\nstages:\n  s: {run: '" + blockLong + "'}\n",
+		"mid":  "name: mid\nstages:\n  s: {run: '" + blockMid + "'}\n",
+		"ci":   "name: ci\nstages:\n  s: {run: 'true'}\n",
+	})
+	ctx := context.Background()
+	long := h.trigger(t, "long")
+	h.untilRunning(t, long.ID)
+	if _, err := h.d.SetQuiet(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	mid := h.trigger(t, "mid")
+	h.untilRunning(t, mid.ID)
+	if _, err := h.d.SetQuiet(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	openLong()
+	h.wait(t, long.ID)
+	if _, err := h.d.SetQuiet(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	b, err := h.d.Trigger(ctx, TriggerRequest{Job: "ci", Kind: "api", By: "test"})
+	if err != nil {
+		t.Fatalf("mid ran before this quiet, so it holds it open: %v", err)
+	}
+	if b = h.wait(t, b.ID); b.Status != store.Success {
+		t.Fatalf("ci ended %v", b.Status)
 	}
 }
 

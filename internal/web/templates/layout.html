@@ -74,7 +74,7 @@
 {{else if .Latest}}<p class="notice" id="upgrade-banner" role="status">kipp {{.Latest}} is available. <a class="link" href="/admin/server#upgrade">See and upgrade</a> <button class="action action-quiet action-small" type="button" data-snooze="{{.Latest}}" hidden>Remind me later</button></p>
 {{end}}<p class="notice notice-warn" id="upgrade-live" role="status" hidden></p>
 </div>
-{{end}}{{if not .Quiet.IsZero}}<p class="notice notice-warn" role="status">kipp is quiet since {{template "when" (when .Quiet)}}: no build starts, a queued one included, until quiet ends or kipp has restarted, and a trigger is refused. Running builds end by themselves.</p>
+{{end}}{{if not .Quiet.IsZero}}<p class="notice notice-warn" role="status">kipp is quiet since {{template "when" (when .Quiet)}}: once the builds from before it have ended, no build starts, a queued one included, until quiet ends or kipp has restarted, and a trigger is refused. Running builds end by themselves.</p>
 {{end}}{{block "content" .}}{{end}}
 </main>
 <footer class="foot">kipp {{.Version}}</footer>

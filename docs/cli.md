@@ -155,8 +155,9 @@ that was refused (the server keeps the jobs it had) and exits 1.
 kipp quiet on [--wait [--timeout <duration>]] | off | status | rerun <job> <number> [--restart] [--url <url>] [--token <token>]
 ```
 
-With an admin's token. `on` refuses new builds; with `--wait` it returns
-once no build runs or waits, and at `--timeout` (default `2h`) it turns
+With an admin's token. `on` holds new builds back once no build that
+started before it still runs, and starts and takes them as usual until
+then; with `--wait` it returns once no build runs or waits, and at `--timeout` (default `2h`) it turns
 quiet off again and exits 1. A running build of a job with
 `rerun_on_restart: true` is not waited for: the counts say how many will
 run again after the restart. `off` takes builds again; `status` says

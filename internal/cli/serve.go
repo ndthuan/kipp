@@ -1022,7 +1022,7 @@ func (s *server) run(ctx context.Context, ln net.Listener, stdout io.Writer) int
 	work, stopWork := context.WithCancel(context.WithoutCancel(ctx))
 	defer stopWork()
 	s.upgrades.Resume()
-	s.scanner = index.NewScanner(work, s.ix, index.ScannerOptions{API: s.f.githubAPI, Token: s.secret, Trigger: s.d.Trigger, Quiet: s.d.Quiet, Hook: s.hookPlan, Log: s.log, App: s.appClient})
+	s.scanner = index.NewScanner(work, s.ix, index.ScannerOptions{API: s.f.githubAPI, Token: s.secret, Trigger: s.d.Trigger, Quiet: s.d.HoldsBack, Hook: s.hookPlan, Log: s.log, App: s.appClient})
 	h := s.handler()
 	srv := &http.Server{
 		Handler:           h,

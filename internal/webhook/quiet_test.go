@@ -13,6 +13,7 @@ import (
 	"github.com/ndthuan/kipp/internal/config"
 	"github.com/ndthuan/kipp/internal/dispatch"
 	"github.com/ndthuan/kipp/internal/store"
+	"github.com/ndthuan/kipp/internal/waitfor"
 )
 
 const releaseHook = "/api/v1/hooks/github/release"
@@ -64,6 +65,44 @@ func TestASignedWebhookWhileQuietIsKeptAndStartsNothing(t *testing.T) {
 	if p := pending(t, st); len(p) != 1 || p[0].Name != "release" || p[0].Event != "push" || p[0].ID != "d-1" || string(p[0].Body) != body {
 		t.Fatalf("%+v", p)
 	}
+}
+
+func TestASignedWebhookWhileQuietWaitsOnABuildFromBeforeItIsBuiltNotKept(t *testing.T) {
+	srv, st, d := serverDispatch(t, Options{Secret: func(context.Context, string) (string, error) { return "topsecret", nil }})
+	ctx, cancel := context.WithCancel(context.Background())
+	stopped := make(chan struct{})
+	go func() { d.Run(ctx); close(stopped) }()
+	t.Cleanup(func() { cancel(); <-stopped })
+	hold, err := d.Trigger(ctx, dispatch.TriggerRequest{Job: "hold", Kind: "api", By: "test"})
+	must(t, err)
+	ended := func(id int64) func() bool {
+		return func() bool {
+			b, err := st.Build(ctx, id)
+			return err == nil && b.Status.Terminal()
+		}
+	}
+	defer waitfor.Until(t, "hold ended", ended(hold.ID))
+	defer func() { must(t, d.Cancel(ctx, hold.ID, "test")) }()
+	waitfor.Until(t, "hold runs", func() bool {
+		b, err := st.Build(ctx, hold.ID)
+		return err == nil && b.Status == store.Running
+	})
+	_, err = d.SetQuiet(ctx, true)
+	must(t, err)
+	body := tagPush("v1", sha, sha)
+	code, out, _ := send(t, srv.URL+releaseHook, "push", sign("topsecret", body), "d-1", body)
+	if code != 202 || strings.Contains(out, "kept") {
+		t.Fatal(code, out)
+	}
+	if got := tags(t, st); !slices.Equal(got, []string{"v1"}) {
+		t.Fatalf("builds %v, want v1 built while hold, from before quiet, runs", got)
+	}
+	if p := pending(t, st); len(p) != 0 {
+		t.Fatalf("kept %+v", p)
+	}
+	bs, err := st.Builds(ctx, "release", 1)
+	must(t, err)
+	waitfor.Until(t, "the release build ended", ended(bs[0].ID))
 }
 
 func TestAKeptWebhookStartsOnceWhenQuietEndsAndIsForgotten(t *testing.T) {

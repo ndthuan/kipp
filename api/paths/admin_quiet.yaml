@@ -3,8 +3,10 @@ get:
   tags: [admin]
   summary: Whether the server is quiet
   description: |
-    In quiet mode the server takes no new builds (triggers answer 503) and
-    lets the ones that run finish, so that it can be restarted. For an
+    In quiet mode the server lets the builds that run finish, so that it
+    can be restarted. While a build that started before quiet still runs
+    its stages, it starts and takes builds as usual, and waits for them
+    too; after that it takes no new builds (triggers answer 503). For an
     admin.
   x-kipp-package: api
   responses:

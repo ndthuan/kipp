@@ -47,6 +47,7 @@ var jobFiles = map[string]string{
 	"ask.yml":    "name: ask\nparams:\n  REQUEST: {type: text, default: \"\\nline <one>\\nline two\"}\n  WHO: {default: world, description: \"Who to greet, <one> name.\\nEmpty is world.\"}\nstages:\n  s: {run: 'true'}\n",
 	"smoke.yml":  "name: smoke\ngroup: backend\ntimeout: 20m\nparams:\n  TIER: {type: choice, options: [quick, full]}\nstages:\n  lint: {run: echo lint}\n  unit: {run: echo unit}\n  smoke: {needs: [lint, unit], run: echo smoke}\n",
 	"slow.yml":   "name: slow\nconcurrency: drop\nstages:\n  s: {run: 'echo started; sleep 30'}\n",
+	"long.yml":   "name: long\nstages:\n  s: {run: 'sleep 30'}\n",
 	"quoted.yml": "name: quoted\ndescription: 'ends \"the title\" data-x=\"1\" & <b>bold</b>'\nstages:\n  s: {run: 'true'}\n",
 	"shaky.yml": `name: shaky
 stages:

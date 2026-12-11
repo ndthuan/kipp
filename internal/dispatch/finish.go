@@ -227,7 +227,7 @@ func (d *Dispatcher) triggerDownstream(ctx context.Context, b *store.Build, job 
 			d.log.Warn("downstream trigger", "job", name, "after", up, "err", err)
 		}
 	}
-	if kept && !d.Quiet() {
+	if kept && !d.HoldsBack() {
 		d.TriggerKeptAfters(ctx)
 	}
 }

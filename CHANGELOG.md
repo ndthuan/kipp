@@ -158,6 +158,14 @@ Added:
 
 Changed:
 
+- Quiet holds nothing back while a build that started before it still
+  runs its stages: queued builds start, triggers are taken and webhooks
+  are built as usual, and a safe restart, an upgrade, a compact and
+  `kipp quiet on --wait` wait for those builds too. Once no build from
+  before quiet runs, it holds back as before. One long build no longer
+  keeps every other job's builds and deploys waiting, nor a build it
+  waits for itself, for as long as it runs.
+
 - A build that is not a release carries 7 hex digits of its commit,
   `latest-r<N>-<commit>`, as `git log --oneline` shows it; it carried 12.
   A name with 12 is still accepted.
