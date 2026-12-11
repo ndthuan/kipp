@@ -15,7 +15,7 @@ const (
 	// WaitGone: its job is no longer in the job files, or is disabled; the
 	// next pass over the queue fails it.
 	WaitGone WaitReason = "gone"
-	// WaitQuiet: the server is quiet, so no build starts until quiet ends
+	// WaitQuiet: quiet holds builds back, so none starts until quiet ends
 	// or the server has restarted.
 	WaitQuiet WaitReason = "quiet"
 	// WaitJob: a build of the same job is ahead of it in the queue, or
@@ -142,7 +142,7 @@ func (d *Dispatcher) whyWaitingLocked(b *store.Build, ahead map[string]*store.Bu
 		w.Waiting = WaitGone
 		return w
 	}
-	if !d.quiet.IsZero() {
+	if d.holdsBackLocked() {
 		w.Waiting = WaitQuiet
 		return w
 	}

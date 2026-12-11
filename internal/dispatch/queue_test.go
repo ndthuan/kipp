@@ -76,9 +76,8 @@ func TestTheQueueSaysWhatRunsAndWhyEachQueuedBuildWaits(t *testing.T) {
 	h.queueUntil(t, "nothing is left", func(q *Queue) bool { return len(q.Running)+len(q.Queued) == 0 })
 }
 
-func TestEveryQueuedBuildWaitsForQuietToEnd(t *testing.T) {
+func TestEveryQueuedBuildWaitsForQuietToEndOnceTheBuildsFromBeforeItHaveEnded(t *testing.T) {
 	block, open := gated(t)
-	defer open()
 	h := newHarness(t, map[string]string{
 		"a": "name: a\nstages:\n  s: {run: '" + block + "'}\n",
 		"b": "name: b\nstages:\n  s: {run: 'true'}\n",
@@ -90,15 +89,23 @@ func TestEveryQueuedBuildWaitsForQuietToEnd(t *testing.T) {
 	if _, err := h.d.SetQuiet(ctx, true); err != nil {
 		t.Fatal(err)
 	}
-	q, err := h.d.Queue(ctx)
-	if err != nil {
-		t.Fatal(err)
+	waits := func() map[int64]WaitReason {
+		q, err := h.d.Queue(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		why := map[int64]WaitReason{}
+		for _, w := range q.Queued {
+			why[w.Build.ID] = w.Waiting
+		}
+		return why
 	}
-	why := map[int64]WaitReason{}
-	for _, w := range q.Queued {
-		why[w.Build.ID] = w.Waiting
+	if why := waits(); why[behind.ID] != WaitJob || why[free.ID] != WaitExecutor {
+		t.Fatalf("waits %v while a, from before quiet, runs: want their own reasons, not quiet", why)
 	}
-	if why[behind.ID] != WaitQuiet || why[free.ID] != WaitQuiet {
+	open()
+	h.wait(t, first.ID)
+	if why := waits(); why[behind.ID] != WaitQuiet || why[free.ID] != WaitQuiet {
 		t.Fatalf("waits %v, want both to wait for quiet, which no other reason outlasts", why)
 	}
 }

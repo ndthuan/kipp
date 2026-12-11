@@ -47,8 +47,27 @@ func (d *Dispatcher) QuietSince() time.Time {
 	return d.quiet
 }
 
-func (d *Dispatcher) refusedQuiet() bool {
-	return d.Quiet()
+// HoldsBack reports whether quiet holds new builds back: the server is
+// quiet and no build that started before this quiet still runs its stages,
+// the builds a restart runs again aside. While one does, the restart waits
+// for it anyway, so builds start and triggers are taken as without quiet,
+// and quiet waits for those too.
+func (d *Dispatcher) HoldsBack() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.holdsBackLocked()
+}
+
+func (d *Dispatcher) holdsBackLocked() bool {
+	if d.quiet.IsZero() {
+		return false
+	}
+	for id, r := range d.running {
+		if !r.settled && !r.quietAt.Equal(d.quiet) && !d.rerunsLocked(id, r) {
+			return false
+		}
+	}
+	return true
 }
 
 func (d *Dispatcher) keepCron(ctx context.Context, job string) {
@@ -56,7 +75,7 @@ func (d *Dispatcher) keepCron(ctx context.Context, job string) {
 		d.log.Error("a cron fire refused while quiet was not kept; it is lost", "job", job, "err", err)
 		return
 	}
-	if !d.Quiet() {
+	if !d.HoldsBack() {
 		d.TriggerKeptCrons(ctx)
 	}
 }
@@ -77,7 +96,7 @@ func (d *Dispatcher) TriggerKeptCrons(ctx context.Context) {
 	for _, name := range jobs {
 		_, err := d.trigger(ctx, TriggerRequest{Job: name, Kind: "cron", By: "kipp"})
 		for errors.Is(err, ErrQuiet) {
-			if d.Quiet() {
+			if d.HoldsBack() {
 				d.log.Info("quiet again, kept cron fires left for when it ends")
 				return
 			}
@@ -111,7 +130,7 @@ func (d *Dispatcher) SetQuiet(ctx context.Context, on bool) (QuietState, error) 
 	switch {
 	case on && !was:
 		d.quiet = time.Now()
-		d.log.Info("quiet: no build starts, queued ones included, until quiet is turned off or the server restarts")
+		d.log.Info("quiet: once the builds running now end, no build starts, queued ones included, until quiet is turned off or the server restarts")
 	case !on && was:
 		d.quiet = time.Time{}
 		d.chosen = nil
@@ -184,10 +203,11 @@ func (d *Dispatcher) QuietState(ctx context.Context) (QuietState, error) {
 		left = append(left, BuildRef{ID: id, Job: r.build.Job, Number: r.build.Number})
 	}
 	now := d.now()
+	holds := d.holdsBackLocked()
 	d.mu.Unlock()
 	queued, err := d.st.BuildsWithStatus(ctx, store.Queued)
 	st.Queued = len(queued)
-	if st.On && now.Sub(st.Since) >= HoldingAfter {
+	if holds && now.Sub(st.Since) >= HoldingAfter {
 		slices.SortFunc(left, func(a, b BuildRef) int { return cmp.Compare(a.ID, b.ID) })
 		st.Holding = left
 	}

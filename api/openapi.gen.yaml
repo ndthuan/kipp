@@ -208,8 +208,10 @@ paths:
       x-kipp-package: api
     get:
       description: |
-        In quiet mode the server takes no new builds (triggers answer 503) and
-        lets the ones that run finish, so that it can be restarted. For an
+        In quiet mode the server lets the builds that run finish, so that it
+        can be restarted. While a build that started before quiet still runs
+        its stages, it starts and takes builds as usual, and waits for them
+        too; after that it takes no new builds (triggers answer 503). For an
         admin.
       operationId: getQuiet
       responses:
@@ -4905,28 +4907,32 @@ components:
       type: object
     Quiet:
       additionalProperties: false
-      description: The server's quiet mode, in which it takes no new builds.
+      description: |
+        The server's quiet mode, in which it takes no new builds once no build
+        that started before quiet still runs its stages.
       properties:
         hint:
           description: The sentence that says so, empty when holding is.
           type: string
         holding:
           description: |
-            Once quiet has waited 10 minutes, the builds still running: one may
-            be waiting on something quiet holds back. Empty in any other case.
+            Once quiet has waited 10 minutes and holds back, the builds still
+            running: one may be waiting on something quiet holds back. Empty in
+            any other case.
           items:
             $ref: "#/components/schemas/BuildName"
           type: array
         idle:
           description: |
             True when no build runs, so the server may be restarted. Queued
-            builds do not count: none starts while quiet, and they stay queued
-            through a restart.
+            builds do not count: none starts while quiet holds back, which it
+            does once nothing runs, and they stay queued through a restart.
           type: boolean
         queued:
           description: |
-            Builds waiting to start. While quiet none starts: they wait for
-            quiet to end or for the restart, through which they stay queued.
+            Builds waiting to start. While quiet holds back none starts: they
+            wait for quiet to end or for the restart, through which they stay
+            queued.
           type: integer
         quiet:
           type: boolean
@@ -6453,8 +6459,8 @@ components:
     WaitReason:
       description: |
         Why a queued build has not started: its job is gone or disabled, the
-        server is quiet (quiet: no build starts until quiet ends or the server
-        has restarted), a build of the same job is ahead of it, another build holds a lock, its prepare
+        server is quiet and holds builds back (quiet: no build starts until
+        quiet ends or the server has restarted), a build of the same job is ahead of it, another build holds a lock, its prepare
         waits for an executor of the built-in runner (executor), or nothing holds
         it back and the next pass starts it.
         Anyone but an admin is told only that it waits to start (start), since

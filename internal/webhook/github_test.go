@@ -78,6 +78,7 @@ func serverBuilt(t *testing.T, o Options, wrap func(http.Handler) http.Handler, 
 	must(t, os.WriteFile(filepath.Join(jobs, "smoke.yml"), []byte("name: smoke\ntriggers: {webhook: {repo: example/app, branches: [main]}}\nstages:\n  s: {run: echo $KIPP_COMMIT}\n"), 0o600))
 	must(t, os.WriteFile(filepath.Join(jobs, "branches.yml"), []byte("name: branches\ntriggers: {webhook: {repo: example/app, branches: [\"APP-*\", \"epic/APP-*\"]}}\nconcurrency: parallel\nstages:\n  s: {run: echo $KIPP_BRANCH}\n"), 0o600))
 	must(t, os.WriteFile(filepath.Join(jobs, "release.yml"), []byte("name: release\ntriggers: {webhook: {repo: example/app, tags: [\"v*\"]}}\nconcurrency: parallel\nstages:\n  s: {run: echo $KIPP_TAG}\n"), 0o600))
+	must(t, os.WriteFile(filepath.Join(jobs, "hold.yml"), []byte("name: hold\nstages:\n  s: {run: \"sleep 30\"}\n"), 0o600))
 	must(t, os.WriteFile(filepath.Join(jobs, "plain.yml"), []byte("name: plain\nstages:\n  s: {run: \"true\"}\n"), 0o600))
 	must(t, os.WriteFile(filepath.Join(jobs, "off.yml"), []byte("name: off\ndisabled: true\ntriggers: {webhook: {repo: example/app}}\nstages:\n  s: {run: \"true\"}\n"), 0o600))
 	must(t, os.WriteFile(filepath.Join(jobs, "nosecret.yml"), []byte("name: nosecret\ntriggers: {webhook: {repo: example/app}}\nstages:\n  s: {run: \"true\"}\n"), 0o600))

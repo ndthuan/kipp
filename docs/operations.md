@@ -75,7 +75,7 @@ A restart ends every running build as `lost`. To restart when nothing
 runs, make the server quiet first:
 
 ```sh
-kipp quiet on --wait --timeout 2h   # start no build, refuse new ones, wait until none runs
+kipp quiet on --wait --timeout 2h   # hold new builds back, wait until none runs
 # ...restart the server...
 kipp quiet status                   # quiet off: 0 running, 0 queued
 ```
@@ -84,8 +84,17 @@ kipp quiet status                   # quiet off: 0 running, 0 queued
 time zone (`quiet on since 2026-12-04 11:46:02 ICT: 1 running, 2 queued`),
 and every page says so in its banner.
 
-While quiet, no build starts, a queued one included, and every new
-trigger is refused with
+Quiet holds nothing back while a build that started before it still runs
+its stages (a build of a job with `rerun_on_restart`, or one chosen to run
+again, aside): the restart waits for that build anyway, so holding others
+back would gain nothing and only make them wait as long. Until it ends,
+queued builds start and triggers are taken as if the server were not
+quiet, and quiet waits for these builds too. Once no build from before
+quiet runs its stages, quiet holds back, and starts no more: one long build
+never keeps everything else waiting with it, and a quiet still ends.
+
+While quiet holds back, no build starts, a queued one included, and every
+new trigger is refused with
 `kipp is quiet: restarting once running builds end`: the API, a Build
 button, `kipp run`, a cron fire, a scan and an `after` trigger. A person or a
 schedule can try again, and a scan reads nothing (the next one finds the
@@ -101,8 +110,8 @@ One stored for longer than a quiet lasts (more than two hours and ten
 minutes) is handled all the same and logged with its age. The log says
 `delivery kept while quiet` and `delivery replayed after quiet` for each. A
 delivery with a bad signature is refused as always. A running build ends
-by itself, its later stages included. A build that was already queued is
-accepted work and is held: it stays queued, the Queue page says it is held
+by itself, its later stages included. A build that is
+queued is accepted work and is held: it stays queued, the Queue page says it is held
 while kipp is quiet (`waiting` is `quiet` in the API), and it starts when
 quiet ends or, past a restart, at the next start, since a queued build
 outlives a restart. Quiet waits for the running builds alone. A cron fire that was refused is kept in the database and runs once,
@@ -129,9 +138,12 @@ leaves the server refusing builds.
 ### Jobs that wait for other builds
 
 A job that runs and waits for another build (a flow that polls for a pull
-request's check, a deploy that waits for a gate) can hold a safe restart
-for ever: the build it waits for is held back by quiet (its webhook is kept
-until quiet ends, or it waits in the queue), so it never ends, and quiet never gets idle. Mark such a
+request's check, a deploy that waits for a gate) gets that build while it
+started before quiet, since quiet holds nothing back then. One that started
+while quiet can still hold a safe restart for ever once the builds from
+before quiet have ended: the build it waits for is held back by quiet (its
+webhook is kept until quiet ends, or it waits in the queue), so it never
+ends, and quiet never gets idle. Mark such a
 job in its file:
 
 ```yaml
@@ -153,8 +165,8 @@ nothing. A build of a job without the key is always waited for: kipp never
 stops a deploy halfway on a guess. A compact (which restarts nothing)
 waits for these builds as for any other.
 
-When quiet has waited 10 minutes and builds still run, kipp says what may
-hold it:
+When quiet has waited 10 minutes, holds back, and builds still run, kipp
+says what may hold it:
 `Only flow #3 still runs; it may be waiting on something quiet holds back`.
 `kipp quiet status`, `quiet on --wait` and `GET /api/v1/admin/quiet`
 (`holding`, `hint`) say it, and the Server page offers **Run flow #3 again

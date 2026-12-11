@@ -35,7 +35,7 @@ func deliveryIDs(p store.PendingDelivery) (job string, ids []string) {
 }
 
 func (h *hook) kept(w http.ResponseWriter, r *http.Request, p store.PendingDelivery) bool {
-	if !h.d.Quiet() {
+	if !h.d.HoldsBack() {
 		return false
 	}
 	if h.o.Keep == nil {
@@ -69,7 +69,7 @@ func (h *hook) keep(w http.ResponseWriter, r *http.Request, p store.PendingDeliv
 	}
 	slog.Info("webhook: delivery kept while quiet", "route", p.Route, "name", p.Name, "event", p.Event, "delivery", p.ID)
 	writeJSON(w, http.StatusAccepted, map[string]string{"kept": "the server is quiet; the delivery is handled when quiet ends"})
-	if !h.d.Quiet() {
+	if !h.d.HoldsBack() {
 		h.replay(context.WithoutCancel(r.Context()))
 	}
 	return nil
@@ -147,7 +147,7 @@ func (h *hook) replay(ctx context.Context) {
 		return
 	}
 	for _, p := range kept {
-		if h.d.Quiet() {
+		if h.d.HoldsBack() {
 			slog.Info("webhook: quiet again, kept deliveries left for when it ends")
 			return
 		}

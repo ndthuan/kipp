@@ -46,7 +46,7 @@ var (
 	// no tag: a push of a tag builds it, and Build again rebuilds one.
 	ErrNoTag = errors.New("this job builds pushed tags: a tag's push starts its builds, and Build again on one rebuilds that tag")
 	// ErrQuiet is any trigger while the server is quiet: it is draining
-	// before a restart and starts no build (see SetQuiet).
+	// before a restart and holds builds back (see HoldsBack).
 	ErrQuiet = errors.New("kipp is quiet: restarting once running builds end")
 )
 
@@ -140,6 +140,7 @@ type run struct {
 	stopped   bool
 	preparing bool
 	left      time.Time
+	quietAt   time.Time
 }
 
 func (r *run) stop(cause error) {
@@ -312,7 +313,7 @@ func (d *Dispatcher) Trigger(ctx context.Context, req TriggerRequest) (*store.Bu
 }
 
 func (d *Dispatcher) trigger(ctx context.Context, req TriggerRequest) (*store.Build, error) {
-	if d.refusedQuiet() {
+	if d.HoldsBack() {
 		return nil, ErrQuiet
 	}
 	snap := d.Snapshot()
@@ -633,13 +634,13 @@ func (d *Dispatcher) reserve(ctx context.Context, b *store.Build, job *config.Jo
 		d.locks[l] = lockHolder{build: b.ID}
 	}
 	runCtx, cancel := context.WithCancelCause(ctx)
-	r := &run{build: b, job: job, cancel: cancel, preparing: true, left: time.Now()}
+	r := &run{build: b, job: job, cancel: cancel, preparing: true, left: time.Now(), quietAt: d.quiet}
 	d.running[b.ID] = r
 	return runCtx, r
 }
 
 func (d *Dispatcher) mayStartLocked(b *store.Build, job *config.Job) bool {
-	if d.stopping || !d.quiet.IsZero() {
+	if d.stopping || d.holdsBackLocked() {
 		return false
 	}
 	if job.Concurrency != config.Parallel {
