@@ -128,19 +128,21 @@ type Dispatcher struct {
 	quiet      time.Time
 	stopping   bool
 	quietEnded func()
+	settling   func()
 	chosen     map[int64]bool
 	now        func() time.Time
 }
 
 type run struct {
-	build     *store.Build
-	job       *config.Job
-	cancel    context.CancelCauseFunc
-	settled   bool
-	stopped   bool
-	preparing bool
-	left      time.Time
-	quietAt   time.Time
+	build      *store.Build
+	job        *config.Job
+	cancel     context.CancelCauseFunc
+	settled    bool
+	pastStages bool
+	stopped    bool
+	preparing  bool
+	left       time.Time
+	quietAt    time.Time
 }
 
 func (r *run) stop(cause error) {
