@@ -68,8 +68,9 @@ func (d *Dispatcher) runBuild(ctx context.Context, r *run) {
 	e := d.newEnv(b, job)
 	status, ranStages := store.Failed, true
 	err := d.prepare(ctx, b, job, e)
-	d.prepared(b.ID)
 	if err != nil {
+		d.pastStages(b.ID)
+		d.prepared(b.ID)
 		ranStages = false
 		d.note(b, config.PrepareLog, e, err.Error())
 		e.stages = nil
@@ -78,6 +79,9 @@ func (d *Dispatcher) runBuild(ctx context.Context, r *run) {
 		}
 	} else {
 		status = d.runStages(ctx, b, e)
+	}
+	if d.settling != nil {
+		d.settling()
 	}
 	status = d.settle(ctx, r, status)
 	d.writeFinalStatus(bg, b, status)
@@ -378,8 +382,9 @@ func (d *Dispatcher) buildVars(b *store.Build, job *config.Job, e *buildEnv, sec
 }
 
 type stageResult struct {
-	name string
-	how  store.StageStatus
+	name    string
+	how     store.StageStatus
+	release func()
 }
 
 func outcome(status store.StageStatus) pipeline.Outcome {
@@ -404,19 +409,27 @@ func (d *Dispatcher) runStages(ctx context.Context, b *store.Build, e *buildEnv)
 	}
 	d.skipUnheld(ctx, b, e)
 	results := make(chan stageResult)
+	release := func() { d.prepared(b.ID) }
 	for inFlight := 0; ; inFlight-- {
 		for _, name := range dag.Ready() {
 			dag.Start(name)
 			inFlight++
-			go func(s *config.Stage) { results <- stageResult{s.Name, d.runStage(ctx, b, e, s)} }(byName[name])
+			go func(s *config.Stage) {
+				how, release := d.runStage(ctx, b, e, s)
+				results <- stageResult{s.Name, how, release}
+			}(byName[name])
 		}
 		if inFlight == 0 {
+			d.pastStages(b.ID)
+			release()
 			break
 		}
+		release()
 		res := <-results
 		for _, skipped := range dag.Finish(res.name, outcome(res.how)) {
 			d.setStage(ctx, b, skipped, store.StageSkipped, nil)
 		}
+		release = res.release
 	}
 	switch {
 	case dag.Failed():
@@ -439,29 +452,28 @@ func (d *Dispatcher) skipUnheld(ctx context.Context, b *store.Build, e *buildEnv
 	}
 }
 
-func (d *Dispatcher) runStage(ctx context.Context, b *store.Build, e *buildEnv, s *config.Stage) store.StageStatus {
+func (d *Dispatcher) runStage(ctx context.Context, b *store.Build, e *buildEnv, s *config.Stage) (store.StageStatus, func()) {
 	tree := ""
 	if s.Reuse != nil && ctx.Err() == nil {
 		var reused bool
 		if tree, reused = d.reuse(ctx, b, e, s); reused {
-			return store.StageSuccess
+			return store.StageSuccess, func() {}
 		}
 	}
 	unlock, why := d.stageLocks(ctx, b, e, s)
 	if why != "" {
 		d.setStage(ctx, b, s.Name, why, nil)
-		return why
+		return why, func() {}
 	}
-	defer unlock()
 	free, ok := func() {}, ctx.Err() == nil
 	if !d.remote(s) {
 		free, ok = d.executor(ctx)
 	}
 	if !ok {
 		d.setStage(ctx, b, s.Name, store.StageCancelled, nil)
-		return store.StageCancelled
+		return store.StageCancelled, unlock
 	}
-	defer free()
+	release := func() { free(); unlock() }
 	if !d.remote(s) {
 		d.placed(ctx, b, s.Name)
 	}
@@ -474,7 +486,7 @@ func (d *Dispatcher) runStage(ctx context.Context, b *store.Build, e *buildEnv, 
 		d.log.Warn("recording the class and tree of a stage", "build", b.ID, "stage", s.Name, "err", err)
 	}
 	d.setStage(ctx, b, s.Name, status, code)
-	return status
+	return status, release
 }
 
 func (d *Dispatcher) executor(ctx context.Context) (func(), bool) {

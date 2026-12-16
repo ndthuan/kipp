@@ -63,7 +63,7 @@ func (d *Dispatcher) holdsBackLocked() bool {
 		return false
 	}
 	for id, r := range d.running {
-		if !r.settled && !r.quietAt.Equal(d.quiet) && !d.rerunsLocked(id, r) {
+		if !r.settled && !r.pastStages && !r.quietAt.Equal(d.quiet) && !d.rerunsLocked(id, r) {
 			return false
 		}
 	}
@@ -252,4 +252,12 @@ func (q QuietState) HoldingNames() string {
 		return strings.Join(names, "")
 	}
 	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+}
+
+func (d *Dispatcher) pastStages(id int64) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if r := d.running[id]; r != nil {
+		r.pastStages = true
+	}
 }
