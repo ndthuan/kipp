@@ -35,7 +35,7 @@ func TestTheLastStageOfABuildFromBeforeQuietFreesNoExecutorForAQueuedBuild(t *te
 	}, func(o *Options) { o.Executors = 1 })
 	h.scheduleWhileSettling()
 	first := h.trigger(t, "a")
-	h.untilRunning(t, first.ID)
+	h.untilOnlyStageRuns(t, "s")
 	queued := h.trigger(t, "b")
 	if _, err := h.d.SetQuiet(context.Background(), true); err != nil {
 		t.Fatal(err)
@@ -53,7 +53,7 @@ func TestTheLastStageOfABuildFromBeforeQuietFreesNoLockForAQueuedBuild(t *testin
 	})
 	h.scheduleWhileSettling()
 	first := h.trigger(t, "a")
-	h.untilRunning(t, first.ID)
+	h.untilOnlyStageRuns(t, "s")
 	queued := h.trigger(t, "b")
 	h.queueUntil(t, "b waits for the lock", func(q *Queue) bool {
 		return len(q.Queued) == 1 && q.Queued[0].Waiting == WaitLock

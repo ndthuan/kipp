@@ -112,7 +112,7 @@ func TestTheNoticeOnARedBuildSaysWhichStageAndHowItEnded(t *testing.T) {
 func TestABuildThatFailedInAStageNeverPlacedNamesTheStageNotThePrepare(t *testing.T) {
 	e := site(t)
 	ctx := context.Background()
-	b := &store.Build{Job: "smoke", Status: store.Queued, Trigger: "cli", QueuedAt: time.Now().Add(-time.Hour)}
+	b := &store.Build{Job: "smoke", Status: store.Running, Trigger: "cli", QueuedAt: time.Now().Add(-time.Hour)}
 	must(t, e.st.CreateBuild(ctx, b))
 	must(t, e.st.PutStages(ctx, b.ID, []string{"mac"}, nil))
 	must(t, e.st.SetBuildStatus(ctx, b.ID, store.Running, time.Now()))
