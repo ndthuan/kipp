@@ -30,6 +30,13 @@ func (h *harness) queueUntil(t *testing.T, what string, ok func(*Queue) bool) *Q
 	}
 }
 
+func (h *harness) untilOnlyStageRuns(t *testing.T, stage string) {
+	t.Helper()
+	h.queueUntil(t, "stage "+stage+" runs", func(q *Queue) bool {
+		return len(q.Running) == 1 && slices.Equal(q.Running[0].Stages, []string{stage})
+	})
+}
+
 func TestTheQueueSaysWhatRunsAndWhyEachQueuedBuildWaits(t *testing.T) {
 	h := newHarness(t, map[string]string{
 		"a": "name: a\nlocks: [checkout]\nstages:\n  s: {run: sleep 30}\n",
@@ -84,7 +91,7 @@ func TestEveryQueuedBuildWaitsForQuietToEndOnceTheBuildsFromBeforeItHaveEnded(t 
 	}, func(o *Options) { o.Executors = 1 })
 	ctx := context.Background()
 	first := h.trigger(t, "a")
-	h.untilRunning(t, first.ID)
+	h.untilOnlyStageRuns(t, "s")
 	behind, free := h.trigger(t, "a"), h.trigger(t, "b")
 	if _, err := h.d.SetQuiet(ctx, true); err != nil {
 		t.Fatal(err)
