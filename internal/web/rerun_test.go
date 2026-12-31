@@ -33,10 +33,7 @@ func TestTheServerPageNamesTheBuildHoldingQuietAndRunsItAgainAfterARestartOnceCo
 	lacks(t, page, "still runs", `action="/admin/server/quiet/rerun"`)
 
 	must(t, e.d.Cancel(t.Context(), long, "admin"))
-	eventually(t, "long ended", func() bool {
-		b, err := e.st.Build(t.Context(), long)
-		return err == nil && b.Status.Terminal()
-	})
+	e.wait(t, long)
 	_, page = get(t, admin, e.srv.URL+"/admin/server")
 	contains(t, page, "Only slow #1 still runs; it may be waiting on something quiet holds back.",
 		`action="/admin/server/quiet/rerun"`, `name="build" value="slow#1"`,
